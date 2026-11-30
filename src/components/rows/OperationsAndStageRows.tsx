@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Check, Copy, CheckCircle2, Bell, Sparkles, Video, Pencil, Trash2, Lock, FileImage, FolderOpen, MonitorPlay, AlertCircle, Clock
+  Check, Copy, CheckCircle2, Bell, Sparkles, Video, Pencil, Trash2, Lock, FileImage, FolderOpen, MonitorPlay, AlertCircle, Clock, Clapperboard
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { PERMISSIONS } from '../../lib/supabase';
@@ -415,7 +415,7 @@ export const TagmeRow = ({
           );
         })()}
       </td>
-      <td className="px-3 py-6 text-center">
+      <td className={`${isSimple ? 'px-5 py-4' : 'px-3 py-6'} text-center`}>
         <HistoryInput
           itemKey={item.uniqueKey || generateKey(item)}
           fieldKey="mktg_notes"
@@ -425,8 +425,25 @@ export const TagmeRow = ({
           onChange={(val: string, nowIso?: string, user?: string) => onUpdateMarketingNotes(item.uniqueKey || generateKey(item), val, undefined, nowIso, user)}
           placeholder="أضف ملاحظة..."
           disabled={!(profile?.role && PERMISSIONS.canEditNotes(profile.role))}
+          compact={isSimple}
         />
       </td>
+      {isSimple && (
+        <td className="px-5 py-4 text-center">
+          <HistoryInput
+            itemKey={item.uniqueKey || generateKey(item)}
+            fieldKey="editor_notes"
+            value={item.notesEditors || ''}
+            updatedAt={item.notesEditorsUpdatedAt || item.updatedAt}
+            updatedBy={item.notesEditorsUpdatedBy || (item.editor && item.editor !== 'غير محدد' ? item.editor : undefined)}
+            fallbackAuthor={item.editor && item.editor !== 'غير محدد' ? item.editor : undefined}
+            onChange={(val: string, nowIso?: string, user?: string) => onUpdateEditorNotes(item.uniqueKey || generateKey(item), val, undefined, nowIso, user)}
+            placeholder="اكتب ملاحظة..."
+            disabled={!(profile?.role && PERMISSIONS.canEditNotes(profile.role))}
+            compact={true}
+          />
+        </td>
+      )}
       <td className="px-3 py-6 text-center min-w-[130px]">
         {profile?.role && PERMISSIONS.canEditEditors(profile.role) ? (
           <div className="inline-block min-w-[120px] max-w-[160px]">
@@ -505,7 +522,7 @@ export const TagmeRow = ({
           />
         </td>
       )}
-      <td className="px-6 py-6 text-center">
+      <td className={`${isSimple ? 'px-4' : 'px-6'} py-6 text-center`}>
           <button
             onClick={() => {
               if (!priority && !canRaisePriority) {
@@ -535,7 +552,7 @@ export const TagmeRow = ({
           </button>
       </td>
       {showPostpone && (
-        <td className="px-6 py-6 text-center">
+        <td className={`${isSimple ? 'px-4' : 'px-6'} py-6 text-center`}>
           <button
             onClick={() => onTogglePostpone && onTogglePostpone(item.uniqueKey || generateKey(item), !isPostponedItem)}
             className={`w-11 h-11 rounded-2xl flex items-center justify-center mx-auto transition-all duration-300 cursor-pointer ${
@@ -543,14 +560,14 @@ export const TagmeRow = ({
                 ? 'bg-orange-500 text-white shadow-[0_0_20px_rgba(249,115,22,0.6)] ring-2 ring-orange-300 scale-110'
                 : 'bg-white/5 text-muted hover:bg-orange-500/20 hover:text-orange-400 hover:scale-105 active:scale-95'
             }`}
-            title={isPostponedItem ? 'إلغاء التأجيل' : 'تأجيل (Postponed)'}
+            title={isPostponedItem ? 'إلغاء (لسه مكملتش تصوير)' : 'لسه مكملتش تصوير (Postponed)'}
           >
             <Clock size={20} />
           </button>
         </td>
       )}
       {showPostpone && (
-        <td className="px-6 py-6 text-center">
+        <td className={`${isSimple ? 'px-4' : 'px-6'} py-6 text-center`}>
           <button
             onClick={() => onToggleIntro && onToggleIntro(item.uniqueKey || generateKey(item), !isIntroItem)}
             className={`w-11 h-11 rounded-2xl flex items-center justify-center mx-auto transition-all duration-300 cursor-pointer ${
@@ -558,9 +575,9 @@ export const TagmeRow = ({
                 ? 'bg-sky-500 text-white shadow-[0_0_20px_rgba(14,165,233,0.6)] ring-2 ring-sky-300 scale-110'
                 : 'bg-white/5 text-muted hover:bg-sky-500/20 hover:text-sky-400 hover:scale-105 active:scale-95'
             }`}
-            title={isIntroItem ? 'إلغاء Intro' : 'Intro'}
+            title={isIntroItem ? 'إلغاء الإنترو (Intro)' : 'إضافة إنترو في الأول (Intro)'}
           >
-            <Sparkles size={20} />
+            <Clapperboard size={20} />
           </button>
         </td>
       )}

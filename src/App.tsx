@@ -7189,13 +7189,14 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           <th className="px-3 py-4 text-center th-style"><ColFilter colKey="opSheet" label="Sheet" /></th>
           {!isSimple && <th className="px-3 py-4 text-center th-style"><ColFilter colKey="date" label="التاريخ" /></th>}
           <th className="px-3 py-4 text-center th-style"><ColFilter colKey="branch" label="الفرع" /></th>
-          <th className="px-3 py-4 text-center th-style">Marketing Notes</th>
-          <th className="px-3 py-4 text-center th-style" id="tour-tagme-editor-col"><ColFilter colKey="editor" label="Editor" /></th>
-          <th className="px-3 py-4 text-center th-style">Status</th>
+          <th className={`${isSimple ? 'px-2.5' : 'px-3'} py-4 text-center th-style`}>Marketing Notes</th>
+          {isSimple && <th className="px-2.5 py-4 text-center th-style">Editor Notes</th>}
+          <th className={`${isSimple ? 'px-2.5' : 'px-3'} py-4 text-center th-style`} id="tour-tagme-editor-col"><ColFilter colKey="editor" label="Editor" /></th>
+          <th className={`${isSimple ? 'px-2.5' : 'px-3'} py-4 text-center th-style`}>Status</th>
           {!isSimple && <th className="px-3 py-4 text-center th-style">Editor Notes</th>}
-          <th className="px-8 py-4 text-center th-style text-purple-400 font-bold" id="tour-priority-col">Priority</th>
-          {isMarag3atMode && <th className="px-6 py-4 text-center th-style text-orange-400 font-bold">Postponed</th>}
-          {isMarag3atMode && <th className="px-6 py-4 text-center th-style text-sky-400 font-bold">Intro</th>}
+          <th className={`${isSimple ? 'px-3' : 'px-8'} py-4 text-center th-style text-purple-400 font-bold`} id="tour-priority-col">Priority</th>
+          {isMarag3atMode && <th className={`${isSimple ? 'px-2.5' : 'px-6'} py-4 text-center th-style text-orange-400 font-bold`}>Postponed</th>}
+          {isMarag3atMode && <th className={`${isSimple ? 'px-2.5' : 'px-6'} py-4 text-center th-style text-sky-400 font-bold`}>Intro</th>}
         </>
       );
     }
@@ -7536,9 +7537,16 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       <aside className={`${isSidebarCollapsed ? 'w-0 p-0 border-r-0 overflow-hidden opacity-0 pointer-events-none' : 'w-80 border-r border-white/5 p-8 opacity-100'} flex flex-col gap-12 glass-panel shrink-0 z-20 sticky top-0 h-screen transition-all duration-300`}>
         <div className="flex items-center justify-between gap-2 px-2">
           <div className="flex items-center gap-4 min-w-0">
-            <div className="w-14 h-14 rounded-[22px] bg-gradient-to-br from-primary to-indigo-700 flex items-center justify-center shadow-2xl shadow-primary/40 relative group shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = isMarag3atMode ? '/' : '/marag3at';
+              }}
+              title={isMarag3atMode ? 'الرجوع للداشبورد الرئيسية' : 'الدخول لصفحة المراجعات (/marag3at)'}
+              className="w-14 h-14 rounded-[22px] bg-gradient-to-br from-primary to-indigo-700 flex items-center justify-center shadow-2xl shadow-primary/40 relative group shrink-0 cursor-pointer hover:scale-105 active:scale-95 transition-transform"
+            >
               <LayoutDashboard className="text-white group-hover:rotate-12 transition-transform duration-500" size={28} />
-            </div>
+            </button>
             <div className="min-w-0">
               <h1 className="font-black text-lg tracking-tight leading-tight">Marketing <span className="text-primary">&</span></h1>
               <h1 className="font-black text-lg tracking-tight leading-tight">Video Editors</h1>

@@ -87,7 +87,7 @@ export const PreviewImage = ({ url }: { url: string }) => {
   );
 };
 
-export const HistoryInput = ({ itemKey, fieldKey, value, onChange, placeholder, updatedAt, updatedBy, fallbackAuthor, disabled }: any) => {
+export const HistoryInput = ({ itemKey, fieldKey, value, onChange, placeholder, updatedAt, updatedBy, fallbackAuthor, disabled, compact = false }: any) => {
   const { profile } = useAuth();
   
   const getLoggedInUserName = () => {
@@ -372,7 +372,7 @@ export const HistoryInput = ({ itemKey, fieldKey, value, onChange, placeholder, 
   const timeLabel = formatArabicTimestamp(lastEditedAt);
 
   return (
-    <div className="relative flex items-center justify-center group/history mx-auto w-full min-w-[190px] max-w-[280px]">
+    <div className={`relative flex items-center justify-center group/history mx-auto w-full ${compact ? 'min-w-[140px] max-w-[205px]' : 'min-w-[190px] max-w-[280px]'}`}>
       {/* Floating Hover Tooltip */}
       {hasValue && (timeLabel || lastEditedBy) && (
         <div className="absolute bottom-full mb-2 hidden group-hover/history:flex flex-col items-center z-[300] pointer-events-none animate-fadeIn left-1/2 -translate-x-1/2">

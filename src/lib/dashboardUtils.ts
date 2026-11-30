@@ -143,6 +143,18 @@ export const STAGE_TABLE_MAP: Record<string, string> = {
   '286303232': 'stage_s3_26',
 };
 
+export const MARAG3AT_STAGE_TABLE_MAP: Record<string, string> = {
+  '497207661': 'marag3at_j4_26',
+  '96752860': 'marag3at_j5_26',
+  '346788121': 'marag3at_j6_26',
+  '458352282': 'marag3at_m1_26',
+  '2113852114': 'marag3at_m2_26',
+  '2089699920': 'marag3at_m3_26',
+  '1640460225': 'marag3at_s1_26',
+  '595027661': 'marag3at_s2_26',
+  '286303232': 'marag3at_s3_26',
+};
+
 // Reels stage tabs that show uncompleted / available badges
 export const REELS_BADGE_TABLE_MAP: Record<string, string> = {
   '1939073164': 'reels_ve_26', // Ve
@@ -378,12 +390,91 @@ export const getTargetStageGid = (item: any) => {
 export const getSubjectFromFiling = (str: string) => {
   if (!str) return 'عام';
   const s = str.toUpperCase();
-  if (s.includes('AR')) return 'عربي';
+  if (s.includes('MATH-AR')) return 'رياضيات';
   if (s.includes('MATH')) return 'ماث';
+  if (s.includes('SCI-AR')) return 'علوم';
   if (s.includes('SCI')) return 'ساينس';
-  if (s.includes('SS') || s.includes('SOCIAL')) return 'دراسات';
-  if (s.includes('EN')) return 'إنجليزي';
+  if (s.includes('-PHY-') || s.includes('-PH-')) return 'فيزياء';
+  if (s.includes('-CHEM-') || s.includes('-CH-')) return 'كيمياء';
+  if (s.includes('-BIO-')) return 'أحياء';
+  if (s.includes('-GEO-')) return 'جغرافيا';
+  if (s.includes('-HIS-')) return 'تاريخ';
+  if (s.includes('-PHI-')) return 'فلسفة';
+  if (s.includes('-PSY-')) return 'علم نفس';
+  if (s.includes('-FR-')) return 'فرنساوي';
+  if (s.includes('-GE-') || s.includes('-DE-')) return 'ألماني';
+  if (s.includes('-IT-')) return 'إيطالي';
+  if (s.includes('-SP-')) return 'إسباني';
+  if (s.includes('-ICT-') || s.includes('ICT')) return 'ICT';
+  if (s.includes('-SS-') || s.includes('SOCIAL')) return 'دراسات';
+  if (s.includes('-AR-') || s.startsWith('AR-')) return 'عربي';
+  if (s.includes('-EN-') || s.startsWith('EN-')) return 'إنجليزي';
   return 'عام';
+};
+
+export const detectYearFromItem = (item: any): string => {
+  if (!item) return '';
+  const text = `${item.name || ''} ${item.filingName || ''} ${item.opSheet || ''}`;
+  const upper = text.toUpperCase();
+
+  // Strict code prefix/token match first (e.g. J4-T1-..., RE-S2-T1-..., M3-...)
+  const codeMatch = upper.match(/(?:^|[^A-Z0-9])(J4|J5|J6|M1|M2|M3|S1|S2|S3)(?=[^A-Z0-9]|$)/);
+  if (codeMatch?.[1]) {
+    const map: Record<string, string> = {
+      J4: 'Junior 4',
+      J5: 'Junior 5',
+      J6: 'Junior 6',
+      M1: 'Middle 1',
+      M2: 'Middle 2',
+      M3: 'Middle 3',
+      S1: 'Senior 1',
+      S2: 'Senior 2',
+      S3: 'Senior 3',
+    };
+    return map[codeMatch[1]] || '';
+  }
+
+  if (upper.includes('JUNIOR 4') || /رابعة ابتدائي|الصف الرابع/.test(text)) return 'Junior 4';
+  if (upper.includes('JUNIOR 5') || /خامسة ابتدائي|الصف الخامس/.test(text)) return 'Junior 5';
+  if (upper.includes('JUNIOR 6') || /سادسة ابتدائي|الصف السادس/.test(text)) return 'Junior 6';
+  if (upper.includes('MIDDLE 1') || /أولى إعدادي|اولى اعدادي|الأول الإعدادي/.test(text)) return 'Middle 1';
+  if (upper.includes('MIDDLE 2') || /ثانية إعدادي|تانية اعدادي|الثاني الإعدادي/.test(text)) return 'Middle 2';
+  if (upper.includes('MIDDLE 3') || /ثالثة إعدادي|تالتة اعدادي|الثالث الإعدادي/.test(text)) return 'Middle 3';
+  if (upper.includes('SENIOR 1') || /أولى ثانوي|اولى ثانوي|الأول الثانوي/.test(text)) return 'Senior 1';
+  if (upper.includes('SENIOR 2') || /ثانية ثانوي|تانية ثانوي|الثاني الثانوي/.test(text)) return 'Senior 2';
+  if (upper.includes('SENIOR 3') || /ثالثة ثانوي|تالتة ثانوي|الثالث الثانوي/.test(text)) return 'Senior 3';
+
+  return '';
+};
+
+export const detectSubjectFromItem = (item: any): string => {
+  if (!item) return '';
+  const rawCode = `${item.name || ''} ${item.filingName || ''}`;
+  const fromCode = getSubjectFromFiling(rawCode);
+  if (fromCode && fromCode !== 'عام') return fromCode;
+
+  const explicitSubj = String(item.subject || '').trim();
+  if (explicitSubj && explicitSubj !== 'عام' && explicitSubj !== '---') return explicitSubj;
+
+  const text = `${rawCode} ${item.notesMarketing || ''}`;
+  if (/رياضيات|جبر|هندسة|تفاضل|استاتيكا|ديناميكا|حساب مثلثات/.test(text)) return 'رياضيات';
+  if (/ماث|math/i.test(text)) return 'ماث';
+  if (/فيزياء|physics/i.test(text)) return 'فيزياء';
+  if (/كيمياء|chemistry/i.test(text)) return 'كيمياء';
+  if (/أحياء|احياء|biology/i.test(text)) return 'أحياء';
+  if (/ساينس|science/i.test(text)) return 'ساينس';
+  if (/علوم/.test(text)) return 'علوم';
+  if (/دراسات/.test(text)) return 'دراسات';
+  if (/تاريخ/.test(text)) return 'تاريخ';
+  if (/جغرافيا/.test(text)) return 'جغرافيا';
+  if (/فلسفة|منطق/.test(text)) return 'فلسفة';
+  if (/علم نفس|اجتماع/.test(text)) return 'علم نفس';
+  if (/فرنساوي|فرنسي|french/i.test(text)) return 'فرنساوي';
+  if (/ألماني|الماني|german/i.test(text)) return 'ألماني';
+  if (/إيطالي|ايطالي|italian/i.test(text)) return 'إيطالي';
+  if (/انجليزي|إنجليزي|english/i.test(text)) return 'إنجليزي';
+  if (/عربي|نحو|بلاغة|قراءة|نصوص|تعبير/.test(text)) return 'عربي';
+  return '';
 };
 
 export const formatDuration = (val: string | number) => {
@@ -525,3 +616,11 @@ export const parseScriptValue = (val: string) => {
 };
 
 export const TAGME_DAILY_PRIORITY_LIMIT = 10;
+
+export const getDefaultPhotographerByBranch = (branch?: string): string => {
+  const b = String(branch || '').trim().toLowerCase();
+  if (!b) return '';
+  if (b.includes('desouk') || b.includes('دسوق') || b.includes('دسور')) return 'Habiba';
+  if (b.includes('cairo') || b.includes('القاهرة') || b.includes('القاهره') || b.includes('قاهرة') || b.includes('قاهره')) return 'RAMY';
+  return '';
+};

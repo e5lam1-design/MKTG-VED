@@ -55,6 +55,7 @@ export interface Op27ViewProps {
   onExecuteMergeToStage?: (mergedItem: any, targetStageGid: string, combinedNames: string) => void;
   onExecuteSingleTransfer?: (taskItem: any, isAdd: boolean) => void;
   youtubeItems?: { [gid: string]: any[] };
+  isMarag3atMode?: boolean;
 }
 
 export const getTargetStage26 = (item: any) => {
@@ -199,7 +200,8 @@ export const Op27View: React.FC<Op27ViewProps> = ({
   onNavigateToStage, 
   onExecuteMergeToStage,
   onExecuteSingleTransfer,
-  youtubeItems
+  youtubeItems,
+  isMarag3atMode = false
 }) => {
   const [tasks, setTasks] = useState<TaskItem[]>(() => {
     try {
@@ -1217,7 +1219,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                   </th>
                   <th id="tour-merge-col" className="w-[6%] px-3 py-5 text-center text-purple-400 font-black arabic-text">
                     <div className="flex items-center justify-center gap-1.5">
-                      <span>تجميعة 🔗</span>
+                      <span>{isMarag3atMode ? 'مراجعة 📚' : 'تجميعة 🔗'}</span>
                       {selectedTasks.length > 0 && (
                         <span className="w-5 h-5 rounded-full bg-purple-600 text-white text-[10px] font-black flex items-center justify-center shadow-lg shadow-purple-600/50 animate-bounce">
                           {selectedTasks.length}
@@ -1359,7 +1361,9 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                                   ? `مدرس مختلف (${task.teacher}) - تم تحديد دروس للمدرس (${selectedTeacher})`
                                   : isDifferentStage
                                     ? 'مرحلة دراسية مختلفة - لا يمكن الدمج إلا لنفس المرحلة'
-                                    : 'تحديد لإضافتها للتجميعة'
+                                    : isMarag3atMode
+                                      ? 'تحديد لإرسالها للمراجعات'
+                                      : 'تحديد لإضافتها للتجميعة'
                               }
                             />
                           );
@@ -1408,7 +1412,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
               </div>
               <div className="flex flex-col text-right min-w-0">
                 <span className="text-base font-bold text-white arabic-text flex items-center gap-2">
-                  <span>تم تحديد عدة دروس لتجميعها معاً في يوتيوب 🔗</span>
+                  <span>{isMarag3atMode ? 'تم تحديد عدة دروس لإرسالها للمراجعات 📚' : 'تم تحديد عدة دروس لتجميعها معاً في يوتيوب 🔗'}</span>
                   {selectedTeacher && (
                     <span className="text-xs bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2.5 py-0.5 rounded-lg">
                       المدرس: {selectedTeacher}
@@ -1429,7 +1433,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                 onClick={handleExecuteMerge}
                 className="px-6 py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold arabic-text rounded-2xl shadow-lg shadow-purple-600/40 transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center gap-2 text-xs"
               >
-                <span>تجميع وتحويل للمرحلة 🚀</span>
+                <span>{isMarag3atMode ? 'إرسال للمراجعات 🚀' : 'تجميع وتحويل للمرحلة 🚀'}</span>
               </button>
               <button
                 onClick={() => setSelectedTasks([])}

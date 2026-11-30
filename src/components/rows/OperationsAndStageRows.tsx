@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Check, Copy, CheckCircle2, Bell, Sparkles, Video, Pencil, Trash2, Lock, FileImage, FolderOpen, MonitorPlay, AlertCircle
+  Check, Copy, CheckCircle2, Bell, Sparkles, Video, Pencil, Trash2, Lock, FileImage, FolderOpen, MonitorPlay, AlertCircle, Clock
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { PERMISSIONS } from '../../lib/supabase';
@@ -186,8 +186,14 @@ export const TagmeRow = ({
   onUpdateTime,
   onUpdateYoutubeLink,
   onUpdateUploaded,
-  onShowPriorityLimitModal
+  onShowPriorityLimitModal,
+  onDeleteItem,
+  showPostpone,
+  onTogglePostpone,
+  onToggleIntro
 }: any) => {
+  const isIntroItem = item.intro === true || String(item.intro) === 'true';
+  const isPostponedItem = item.postponed === true || String(item.postponed) === 'true';
   const { profile } = useAuth();
   const done = statusOverride?.done === true || item.done === true || String(item.done) === 'true';
   const cancel = statusOverride?.cancel === true || item.cancel === true || String(item.cancel) === 'true';
@@ -265,7 +271,9 @@ export const TagmeRow = ({
           ? 'bg-emerald-500/20 shadow-[inset_0_0_25px_rgba(16,185,129,0.4)] ring-2 ring-emerald-500/50 border-emerald-500/50 animate-pulse relative z-10' 
           : done 
             ? 'bg-emerald-500/[0.03]' 
-            : priority 
+            : isPostponedItem
+              ? 'bg-orange-500/[0.08] shadow-[inset_0_0_25px_rgba(249,115,22,0.12)]'
+              : priority 
               ? 'bg-purple-600/[0.05]' 
               : isMissing 
                 ? 'bg-amber-500/[0.03]' 
@@ -313,6 +321,15 @@ export const TagmeRow = ({
               >
                 <Bell size={12} className={isSubscribed ? 'animate-pulse' : ''} />
               </button>
+              {onDeleteItem && profile?.role && (profile.role === 'admin' || profile.role === 'manager') && (
+                <button
+                  onClick={() => onDeleteItem(item.uniqueKey || generateKey(item), item.name)}
+                  className="transition-all duration-300 cursor-pointer p-1.5 rounded-lg border border-white/10 bg-white/5 text-white/25 hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-400 flex items-center justify-center"
+                  title="حذف المراجعة"
+                >
+                  <Trash2 size={12} />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -517,6 +534,36 @@ export const TagmeRow = ({
             <AlertCircle size={20} />
           </button>
       </td>
+      {showPostpone && (
+        <td className="px-6 py-6 text-center">
+          <button
+            onClick={() => onTogglePostpone && onTogglePostpone(item.uniqueKey || generateKey(item), !isPostponedItem)}
+            className={`w-11 h-11 rounded-2xl flex items-center justify-center mx-auto transition-all duration-300 cursor-pointer ${
+              isPostponedItem
+                ? 'bg-orange-500 text-white shadow-[0_0_20px_rgba(249,115,22,0.6)] ring-2 ring-orange-300 scale-110'
+                : 'bg-white/5 text-muted hover:bg-orange-500/20 hover:text-orange-400 hover:scale-105 active:scale-95'
+            }`}
+            title={isPostponedItem ? 'إلغاء التأجيل' : 'تأجيل (Postponed)'}
+          >
+            <Clock size={20} />
+          </button>
+        </td>
+      )}
+      {showPostpone && (
+        <td className="px-6 py-6 text-center">
+          <button
+            onClick={() => onToggleIntro && onToggleIntro(item.uniqueKey || generateKey(item), !isIntroItem)}
+            className={`w-11 h-11 rounded-2xl flex items-center justify-center mx-auto transition-all duration-300 cursor-pointer ${
+              isIntroItem
+                ? 'bg-sky-500 text-white shadow-[0_0_20px_rgba(14,165,233,0.6)] ring-2 ring-sky-300 scale-110'
+                : 'bg-white/5 text-muted hover:bg-sky-500/20 hover:text-sky-400 hover:scale-105 active:scale-95'
+            }`}
+            title={isIntroItem ? 'إلغاء Intro' : 'Intro'}
+          >
+            <Sparkles size={20} />
+          </button>
+        </td>
+      )}
     </motion.tr>
   );
 };

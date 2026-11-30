@@ -17,7 +17,7 @@ import {
   notifyHardDriveDecision,
   getUserTelegramChatId
 } from '../../lib/telegram';
-import { parseDriveLink, parseScriptValue, generateKey } from '../../lib/dashboardUtils';
+import { parseDriveLink, parseScriptValue, generateKey, getDefaultPhotographerByBranch } from '../../lib/dashboardUtils';
 import {
   AutofillCell,
   InlineCombobox,
@@ -164,6 +164,15 @@ export const ShootingRow = React.memo(({ item, index, activeGid, onToggleFilmed,
 
     // 1. Update the state immediately for fast feedback
     const updatedForm = { ...editForm, [fieldName]: value };
+    let autoAssignedBy = false;
+    if (fieldName === 'branch' && activeGid === '1436746012') {
+      const currentBy = String(editForm.by || '').trim();
+      const suggestedBy = getDefaultPhotographerByBranch(value);
+      if (suggestedBy && (!currentBy || currentBy === '---')) {
+        updatedForm.by = suggestedBy;
+        autoAssignedBy = true;
+      }
+    }
     setEditForm(updatedForm);
 
     // 2. Generate guaranteed unique code if year, teacher, or extraName changes
@@ -314,6 +323,7 @@ export const ShootingRow = React.memo(({ item, index, activeGid, onToggleFilmed,
       nextHardDriveStatus // index 21: hard_drive_status (only set when changed)
     ];
     const changedFields = [fieldName];
+    if (autoAssignedBy) changedFields.push('by');
     if (newCode && newCode !== rowCode) changedFields.push('code');
     if (fieldName === 'driveFinal') {
       changedFields.push('done');

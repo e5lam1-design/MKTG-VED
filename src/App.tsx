@@ -104,6 +104,7 @@ import {
   formatArabicTimestamp,
   getCachedNoteAuthors,
   STAGE_TABLE_MAP,
+  MARAG3AT_STAGE_TABLE_MAP,
   REELS_BADGE_TABLE_MAP,
   STAGE_WITH_BADGE_MAP,
   GREEN_DONE_BADGE_GIDS,
@@ -114,11 +115,14 @@ import {
   fromInputDate,
   getTargetStageGid,
   getSubjectFromFiling,
+  detectYearFromItem,
+  detectSubjectFromItem,
   formatDuration,
   calculateTotalDuration,
   getWeekColor,
   parseScriptValue,
-  TAGME_DAILY_PRIORITY_LIMIT
+  TAGME_DAILY_PRIORITY_LIMIT,
+  getDefaultPhotographerByBranch
 } from './lib/dashboardUtils';
 import {
   PreviewImage,
@@ -139,14 +143,25 @@ import { CutsRow } from './components/rows/CutsRow';
 const TagmeAnalyticsDashboard = React.lazy(() => import('./components/TagmeAnalyticsDashboard').then(m => ({ default: m.TagmeAnalyticsDashboard })));
 
 // ─── App ──────────────────────────────────────────────────────────────────────
-export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
+export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode?: boolean; isMarag3atMode?: boolean } = {}) {
   const isDemo = isDemoMode || (typeof window !== 'undefined' && (window.location.search.includes('demo=true') || window.location.pathname.includes('demo')));
+  const activeTagmeTable = isMarag3atMode ? 'marag3at_26' : 'tagme3at_26';
+  const activeStageTableMap = useMemo(() => (isMarag3atMode ? MARAG3AT_STAGE_TABLE_MAP : STAGE_TABLE_MAP), [isMarag3atMode]);
+  const metaKey = useCallback((k: string) => (isMarag3atMode ? `mrg_${k}` : k), [isMarag3atMode]);
+
+  useEffect(() => {
+    if (isMarag3atMode) {
+      document.title = 'قسم المراجعات — Marag3at Hub';
+    }
+  }, [isMarag3atMode]);
+
   const { profile: authProfile, signOut, session } = useAuth();
   const profile = authProfile || (isDemo ? { id: 'demo-admin', name: 'ADMIN (DEMO)', role: 'admin', default_mode: 'operations' } as any : null);
   const [rolePermissions, setRolePermissions] = useState<any>(DEFAULT_ROLE_PERMISSIONS);
 
   // Determine initial mode from saved state or profile.default_mode
   const getInitialMode = (): 'OP' | 'REELS' | 'DESIGNERS' => {
+    if (isMarag3atMode) return 'OP';
     try {
       const saved = localStorage.getItem('last_active_app_mode');
       if (saved === 'OP' || saved === 'REELS' || saved === 'DESIGNERS') return saved;
@@ -158,18 +173,20 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   };
   const getInitialGid = (mode: 'OP' | 'REELS' | 'DESIGNERS') => {
     try {
-      const saved = localStorage.getItem('last_active_tab_gid');
+      const saved = localStorage.getItem(isMarag3atMode ? 'mrg_last_active_tab_gid' : 'last_active_tab_gid');
       if (saved) return saved;
     } catch {}
+    if (isMarag3atMode) return '1535230545';
     if (mode === 'REELS') return '1436746012';
     if (mode === 'DESIGNERS') return '501319673';
     return '1476192399';
   };
   const getInitialLabel = (mode: 'OP' | 'REELS' | 'DESIGNERS') => {
     try {
-      const saved = localStorage.getItem('last_active_tab_label');
+      const saved = localStorage.getItem(isMarag3atMode ? 'mrg_last_active_tab_label' : 'last_active_tab_label');
       if (saved) return saved;
     } catch {}
+    if (isMarag3atMode) return 'مراجعات';
     if (mode === 'REELS') return 'Shooting';
     if (mode === 'DESIGNERS') return 'Designers';
     return 'OP 25/26';
@@ -185,17 +202,17 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   // Persist active tab and mode
   useEffect(() => {
     try {
-      if (activeGid) localStorage.setItem('last_active_tab_gid', activeGid);
-      if (activeLabel) localStorage.setItem('last_active_tab_label', activeLabel);
-      if (appMode) localStorage.setItem('last_active_app_mode', appMode);
+      if (activeGid) localStorage.setItem(isMarag3atMode ? 'mrg_last_active_tab_gid' : 'last_active_tab_gid', activeGid);
+      if (activeLabel) localStorage.setItem(isMarag3atMode ? 'mrg_last_active_tab_label' : 'last_active_tab_label', activeLabel);
+      if (!isMarag3atMode && appMode) localStorage.setItem('last_active_app_mode', appMode);
     } catch {}
-  }, [activeGid, activeLabel, appMode]);
+  }, [activeGid, activeLabel, appMode, isMarag3atMode]);
 
   // Re-apply default_mode only if no previous tab was saved
   useEffect(() => {
     if (!profile) return;
     try {
-      const hasSavedTab = localStorage.getItem('last_active_tab_gid');
+      const hasSavedTab = localStorage.getItem(isMarag3atMode ? 'mrg_last_active_tab_gid' : 'last_active_tab_gid');
       if (!hasSavedTab) {
         const mode = getInitialMode();
         setAppMode(mode);
@@ -696,7 +713,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       // Smart Delta: If silent poll, check latest updated_at to avoid re-downloading entire table if unchanged
       if (isSilent && lastTagmeUpdatedAtRef.current) {
         const { data: checkData } = await supabase
-          .from('tagme3at_26')
+          .from(activeTagmeTable)
           .select('updated_at')
           .order('updated_at', { ascending: false })
           .limit(1);
@@ -707,7 +724,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       }
 
       const { data, error } = await supabase
-        .from('tagme3at_26')
+        .from(activeTagmeTable)
         .select('*')
         .order('id', { ascending: false });
 
@@ -735,6 +752,8 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
           done: i.done === true,
           priority: i.priority === true,
           cancel: i.cancel === true,
+          postponed: i.postponed === true,
+          intro: i.intro === true,
           missingDetails: i.missing_details === true,
           thumbnailLink: i.thumbnail_link || '',
           time: i.time || '',
@@ -774,10 +793,10 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   useEffect(() => {
 
     const channel = supabase
-      .channel('tagme3at_26_realtime')
+      .channel(`${activeTagmeTable}_realtime`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'tagme3at_26' },
+        { event: '*', schema: 'public', table: activeTagmeTable },
         (payload: any) => {
           if (payload.eventType === 'INSERT') {
             const newItem = {
@@ -798,6 +817,8 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
               done: payload.new.done === true,
               priority: payload.new.priority === true,
               cancel: payload.new.cancel === true,
+              postponed: payload.new.postponed === true,
+              intro: payload.new.intro === true,
               missingDetails: payload.new.missing_details === true,
               thumbnailLink: payload.new.thumbnail_link || '',
               time: payload.new.time || '',
@@ -827,6 +848,8 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
               done: payload.new.done === true,
               priority: payload.new.priority === true,
               cancel: payload.new.cancel === true,
+              postponed: payload.new.postponed === true,
+              intro: payload.new.intro === true,
               missingDetails: payload.new.missing_details === true,
               thumbnailLink: payload.new.thumbnail_link || '',
               time: payload.new.time || '',
@@ -871,6 +894,8 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       cancel: 'cancel',
       missingDetails: 'missing_details',
       missing_details: 'missing_details',
+      postponed: 'postponed',
+      intro: 'intro',
       uploaded: 'uploaded',
       thumbnailLink: 'thumbnail_link',
       youtubeLink: 'youtube_link',
@@ -937,16 +962,16 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       ].filter(Boolean);
 
       const { data: updatedRows, error } = await supabase
-        .from('tagme3at_26')
+        .from(activeTagmeTable)
         .update(updatePayload)
         .in('unique_key', targetKeys)
         .select();
 
       if (error) {
-        console.error('Error updating tagme3at_26 in Supabase:', error);
+        console.error(`Error updating ${activeTagmeTable} in Supabase:`, error);
       } else if (!updatedRows || updatedRows.length === 0) {
         await supabase
-          .from('tagme3at_26')
+          .from(activeTagmeTable)
           .update(updatePayload)
           .eq('name', itemKey);
       }
@@ -964,7 +989,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   const [isStageDbLoading, setIsStageDbLoading] = useState(false);
   const [stageUncompletedCounts, setStageUncompletedCounts] = useState<Record<string, number>>(() => {
     try {
-      const cached = localStorage.getItem('stage_uncompleted_counts_cache_v1');
+      const cached = localStorage.getItem(metaKey('stage_uncompleted_counts_cache_v1'));
       return cached ? JSON.parse(cached) : {};
     } catch {
       return {};
@@ -972,7 +997,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
   const [stageInProgressCounts, setStageInProgressCounts] = useState<Record<string, number>>(() => {
     try {
-      const cached = localStorage.getItem('stage_inprogress_counts_cache_v1');
+      const cached = localStorage.getItem(metaKey('stage_inprogress_counts_cache_v1'));
       return cached ? JSON.parse(cached) : {};
     } catch {
       return {};
@@ -980,7 +1005,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
   const [stageMissingDetailsCounts, setStageMissingDetailsCounts] = useState<Record<string, number>>(() => {
     try {
-      const cached = localStorage.getItem('stage_missing_counts_cache_v1');
+      const cached = localStorage.getItem(metaKey('stage_missing_counts_cache_v1'));
       return cached ? JSON.parse(cached) : {};
     } catch {
       return {};
@@ -1077,11 +1102,118 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
     };
   }, []);
 
-  const stageTable = STAGE_TABLE_MAP[activeGid];
+  const stageTable = activeStageTableMap[activeGid];
   const isStageTab = !!stageTable;
 
+  // ─── Marag3at Mini Progress & 9-Stages Live Overview (only in /marag3at) ─────
+  const [marag3atGlobalStats, setMarag3atGlobalStats] = useState<{
+    overallTotal: number;
+    overallDone: number;
+    overallPct: number;
+    todayDone: number;
+    uploadedCount: number;
+    uploadedBase: number;
+    uploadedPct: number;
+    stagesMini: { gid: string; short: string; label: string; total: number; done: number; uploaded: number; pct: number }[];
+  }>({
+    overallTotal: 0,
+    overallDone: 0,
+    overallPct: 0,
+    todayDone: 0,
+    uploadedCount: 0,
+    uploadedBase: 0,
+    uploadedPct: 0,
+    stagesMini: [],
+  });
+
+  const fetchMarag3atGlobalStats = useCallback(async () => {
+    if (!isMarag3atMode || isDemo) return;
+    try {
+      const stageDefs = [
+        { gid: '497207661', short: 'J4', label: 'Junior 4', table: 'marag3at_j4_26' },
+        { gid: '96752860', short: 'J5', label: 'Junior 5', table: 'marag3at_j5_26' },
+        { gid: '346788121', short: 'J6', label: 'Junior 6', table: 'marag3at_j6_26' },
+        { gid: '458352282', short: 'M1', label: 'Middle 1', table: 'marag3at_m1_26' },
+        { gid: '2113852114', short: 'M2', label: 'Middle 2', table: 'marag3at_m2_26' },
+        { gid: '2089699920', short: 'M3', label: 'Middle 3', table: 'marag3at_m3_26' },
+        { gid: '1640460225', short: 'S1', label: 'Senior 1', table: 'marag3at_s1_26' },
+        { gid: '595027661', short: 'S2', label: 'Senior 2', table: 'marag3at_s2_26' },
+        { gid: '286303232', short: 'S3', label: 'Senior 3', table: 'marag3at_s3_26' },
+      ];
+
+      const todayLocal = new Date();
+      const isSameLocalDay = (iso?: string | null) => {
+        if (!iso) return false;
+        const d = new Date(iso);
+        return (
+          !isNaN(d.getTime()) &&
+          d.getFullYear() === todayLocal.getFullYear() &&
+          d.getMonth() === todayLocal.getMonth() &&
+          d.getDate() === todayLocal.getDate()
+        );
+      };
+
+      const [mainRes, ...stageResults] = await Promise.all([
+        supabase.from('marag3at_26').select('done, uploaded, updated_at'),
+        ...stageDefs.map((s) => supabase.from(s.table).select('delivered, is_tagme3a, uploaded, updated_at')),
+      ]);
+
+      const mainRows = mainRes.data || [];
+      let overallTotal = mainRows.length;
+      let overallDone = mainRows.filter((r: any) => r.done === true).length;
+      let todayDone = mainRows.filter((r: any) => r.done === true && isSameLocalDay(r.updated_at)).length;
+      let uploadedCount = mainRows.filter((r: any) => r.uploaded === true).length;
+      let uploadedBase = 0;
+
+      const stagesMini = stageDefs.map((def, idx) => {
+        const rows = stageResults[idx]?.data || [];
+        const total = rows.length;
+        const done = rows.filter((r: any) => r.delivered === true || r.is_tagme3a === true || r.uploaded === true).length;
+        const uploaded = rows.filter((r: any) => r.uploaded === true).length;
+        const doneToday = rows.filter(
+          (r: any) => (r.delivered === true || r.uploaded === true) && isSameLocalDay(r.updated_at)
+        ).length;
+
+        overallTotal += total;
+        overallDone += done;
+        todayDone += doneToday;
+        uploadedCount += uploaded;
+        uploadedBase += total;
+
+        return {
+          gid: def.gid,
+          short: def.short,
+          label: def.label,
+          total,
+          done,
+          uploaded,
+          pct: total > 0 ? Math.round((done / total) * 100) : 0,
+        };
+      });
+
+      const finalUploadBase = uploadedBase > 0 ? uploadedBase : overallTotal;
+      setMarag3atGlobalStats({
+        overallTotal,
+        overallDone,
+        overallPct: overallTotal > 0 ? Math.round((overallDone / overallTotal) * 100) : 0,
+        todayDone,
+        uploadedCount,
+        uploadedBase: finalUploadBase,
+        uploadedPct: finalUploadBase > 0 ? Math.round((uploadedCount / finalUploadBase) * 100) : 0,
+        stagesMini,
+      });
+    } catch (err) {
+      console.error('Error loading marag3at global stats:', err);
+    }
+  }, [isMarag3atMode, isDemo]);
+
+  useEffect(() => {
+    if (!isMarag3atMode) return;
+    fetchMarag3atGlobalStats();
+  }, [isMarag3atMode, fetchMarag3atGlobalStats, tagmeDbRows, stageDbRows, activeGid]);
+
   const fetchStageDb = async (gid: string, isSilent = false) => {
-    const tbl = STAGE_TABLE_MAP[gid];
+    const tbl = activeStageTableMap[gid];
     if (!tbl) return;
     if (!isSilent) setIsStageDbLoading(true);
     try {
@@ -1187,11 +1319,11 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   }), []);
 
   const TABLE_TO_GID_MAP: Record<string, string> = useMemo(() => ({
-    ...Object.fromEntries(Object.entries(STAGE_TABLE_MAP).map(([gid, tbl]) => [tbl, gid])),
+    ...Object.fromEntries(Object.entries(activeStageTableMap).map(([gid, tbl]) => [tbl, gid])),
     'reels_ve_26': '1939073164',
     'reels_cuts_26': '0',
-    'tagme3at_26': '1535230545'
-  }), []);
+    [activeTagmeTable]: '1535230545'
+  }), [activeStageTableMap, activeTagmeTable]);
 
   // Fetch uncompleted count ONLY for specific gids on-demand (never all 12 tables at once)
   const fetchCountsForGids = useCallback(async (gids: string[]) => {
@@ -1199,7 +1331,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
     try {
       const promises = gids.map(async (gid) => {
         try {
-          const tbl = STAGE_TABLE_MAP[gid];
+          const tbl = activeStageTableMap[gid];
           if (tbl) {
             const { data, error } = await supabase
               .from(tbl)
@@ -1236,7 +1368,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
           }
           if (gid === '1535230545') {
             const { data, error } = await supabase
-              .from('tagme3at_26')
+              .from(activeTagmeTable)
               .select('done, cancel, missing_details, editor');
             if (error || !data) return { gid, pending: 0, inProgress: 0, missing: 0 };
             const active = data.filter(r => !r.done);
@@ -1265,23 +1397,23 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       });
       setStageUncompletedCounts(prev => {
         const next = { ...prev, ...updatePendingMap };
-        try { localStorage.setItem('stage_uncompleted_counts_cache_v1', JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
         return next;
       });
       setStageInProgressCounts(prev => {
         const next = { ...prev, ...updateInProgressMap };
-        try { localStorage.setItem('stage_inprogress_counts_cache_v1', JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(metaKey('stage_inprogress_counts_cache_v1'), JSON.stringify(next)); } catch {}
         return next;
       });
       setStageMissingDetailsCounts(prev => {
         const next = { ...prev, ...updateMissingMap };
-        try { localStorage.setItem('stage_missing_counts_cache_v1', JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(metaKey('stage_missing_counts_cache_v1'), JSON.stringify(next)); } catch {}
         return next;
       });
     } catch (err) {
       console.error('Error fetching stage uncompleted counts for gids:', err);
     }
-  }, [isDemo]);
+  }, [isDemo, activeStageTableMap, activeTagmeTable, metaKey]);
 
   const notifyCoreCountsChanged = useCallback((gids: string[]) => {
     if (!gids || gids.length === 0) return;
@@ -1297,7 +1429,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
 
   // Keep uncompleted count for active stage in sync with stageDbRows immediately in-memory
   useEffect(() => {
-    if (isStageTab && activeGid && STAGE_TABLE_MAP[activeGid]) {
+    if (isStageTab && activeGid && activeStageTableMap[activeGid]) {
       const count = stageDbRows.filter(r => {
         const isDelivered = r.delivered === true || r.received === true || r.check2 === true;
         const isTagme = r.isTagme3a === true || r.is_tagme3a === true;
@@ -1306,11 +1438,11 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       setStageUncompletedCounts(prev => {
         if (prev[activeGid] === count) return prev;
         const next = { ...prev, [activeGid]: count };
-        try { localStorage.setItem('stage_uncompleted_counts_cache_v1', JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
         return next;
       });
     }
-  }, [stageDbRows, isStageTab, activeGid]);
+  }, [stageDbRows, isStageTab, activeGid, activeStageTableMap, metaKey]);
 
   // Keep uncompleted count, in-progress count, and missing details count for Tagme3at stage in sync with tagmeDbRows immediately in-memory
   useEffect(() => {
@@ -1444,7 +1576,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'reels_cuts_26' }, () => {
         fetchCountsForGids(['0']);
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tagme3at_26' }, () => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: activeTagmeTable }, () => {
         fetchCountsForGids(['1535230545']);
       })
       .subscribe();
@@ -1506,7 +1638,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   // Realtime subscription on active stage table
   useEffect(() => {
     if (!isStageTab) return;
-    const tbl = STAGE_TABLE_MAP[activeGid];
+    const tbl = activeStageTableMap[activeGid];
     if (!tbl) return;
 
     const channel = supabase
@@ -1573,7 +1705,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   }, [isDemo, activeGid, isStageTab]);
 
   const updateStageDbField = async (gid: string, itemKey: string, field: string, value: any) => {
-    const tbl = STAGE_TABLE_MAP[gid];
+    const tbl = activeStageTableMap[gid];
     if (!tbl) return;
 
     const dbFieldMap: Record<string, string> = {
@@ -1650,7 +1782,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       return;
     }
 
-    const tbl = STAGE_TABLE_MAP[activeGid];
+    const tbl = activeStageTableMap[activeGid];
     if (!tbl || !itemKey) return;
 
     // Optimistic UI update
@@ -1672,7 +1804,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       const list = prev[activeGid] || [];
       const updated = list.filter((i: any) => (i.uniqueKey || i.id) !== itemKey);
       const map = { ...prev, [activeGid]: updated };
-      try { localStorage.setItem('youtube_transfers', JSON.stringify(map)); } catch (e) {}
+      try { localStorage.setItem(metaKey('youtube_transfers'), JSON.stringify(map)); } catch (e) {}
       return map;
     });
 
@@ -2099,7 +2231,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   };
 
   const [assignedEditors, setAssignedEditors] = useState<Record<string, string>>(() => {
-    const saved = localStorage.getItem('assigned_editors');
+    const saved = localStorage.getItem(metaKey('assigned_editors'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2107,7 +2239,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [editorNotes, setEditorNotes] = useState<Record<string, string>>(() => {
-    const saved = localStorage.getItem('editor_notes');
+    const saved = localStorage.getItem(metaKey('editor_notes'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2115,7 +2247,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [marketingNotes, setMarketingNotes] = useState<Record<string, string>>(() => {
-    const saved = localStorage.getItem('marketing_notes');
+    const saved = localStorage.getItem(metaKey('marketing_notes'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2123,7 +2255,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [assignedOpSheets, setAssignedOpSheets] = useState<Record<string, string>>(() => {
-    const saved = localStorage.getItem('assigned_opsheets');
+    const saved = localStorage.getItem(metaKey('assigned_opsheets'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2131,7 +2263,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [assignedBranches, setAssignedBranches] = useState<Record<string, string>>(() => {
-    const saved = localStorage.getItem('assigned_branches');
+    const saved = localStorage.getItem(metaKey('assigned_branches'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2139,7 +2271,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [assignedDates, setAssignedDates] = useState<Record<string, string>>(() => {
-    const saved = localStorage.getItem('assigned_dates');
+    const saved = localStorage.getItem(metaKey('assigned_dates'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2147,7 +2279,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [taskPriorities, setTaskPriorities] = useState<Record<string, boolean>>(() => {
-    const saved = localStorage.getItem('task_priorities');
+    const saved = localStorage.getItem(metaKey('task_priorities'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2155,7 +2287,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [taskStatuses, setTaskStatuses] = useState<Record<string, { done: boolean, cancel: boolean }>>(() => {
-    const saved = localStorage.getItem('task_statuses');
+    const saved = localStorage.getItem(metaKey('task_statuses'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2171,7 +2303,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [assignedThumbnailLinks, setAssignedThumbnailLinks] = useState<Record<string, string>>(() => {
-    const saved = localStorage.getItem('assigned_thumbnail_links');
+    const saved = localStorage.getItem(metaKey('assigned_thumbnail_links'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2179,7 +2311,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [assignedTimes, setAssignedTimes] = useState<Record<string, string>>(() => {
-    const saved = localStorage.getItem('assigned_times');
+    const saved = localStorage.getItem(metaKey('assigned_times'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2187,7 +2319,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [assignedYoutubeLinks, setAssignedYoutubeLinks] = useState<Record<string, string>>(() => {
-    const saved = localStorage.getItem('assigned_youtube_links');
+    const saved = localStorage.getItem(metaKey('assigned_youtube_links'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2195,7 +2327,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [uploadedStatuses, setUploadedStatuses] = useState<Record<string, boolean>>(() => {
-    const saved = localStorage.getItem('uploaded_statuses');
+    const saved = localStorage.getItem(metaKey('uploaded_statuses'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2203,7 +2335,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   });
 
   const [assignedWeeks, setAssignedWeeks] = useState<Record<string, string>>(() => {
-    const saved = localStorage.getItem('assigned_weeks');
+    const saved = localStorage.getItem(metaKey('assigned_weeks'));
     if (saved) {
       try { return JSON.parse(saved); } catch (e) {}
     }
@@ -2233,9 +2365,13 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
     let baseList = [];
     if (isOperations) baseList = [...currentLocal, ...liveData];
     else if (isTagme3at || isAnalyticsTagme) {
-      baseList = tagmeDbRows.length > 0 ? tagmeDbRows : [...currentLocal, ...tagmeTransfers, ...liveData];
+      baseList = isMarag3atMode
+        ? tagmeDbRows
+        : (tagmeDbRows.length > 0 ? tagmeDbRows : [...currentLocal, ...tagmeTransfers, ...liveData]);
     } else if (isStageTab) {
-      baseList = stageDbRows.length > 0 ? stageDbRows : [...currentLocal, ...liveData];
+      baseList = isMarag3atMode
+        ? stageDbRows
+        : (stageDbRows.length > 0 ? stageDbRows : [...currentLocal, ...liveData]);
     } else if (isReelsTableTab) {
       baseList = reelsDbRows;
     } else {
@@ -2458,7 +2594,8 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   };
 
   const syncState = async (field: string, dict: any, itemKey: string, taskName: string, type: string, message: string) => {
-    localStorage.setItem(field, JSON.stringify(dict));
+    const targetField = metaKey(field);
+    localStorage.setItem(targetField, JSON.stringify(dict));
     const token = session?.access_token || profile?.id;
     if (token) {
       if (activeGid === '1535230545' && itemKey && field !== 'tagme3at_transfers' && field !== 'youtube_transfers' && field !== 'assigned_bunny_links') {
@@ -2479,26 +2616,28 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
         if (Object.keys(dbPayload).length > 0) {
           // 1. Direct Supabase Client update
           supabase
-            .from('tagme3at_26')
+            .from(activeTagmeTable)
             .update({ ...dbPayload, updated_at: new Date().toISOString() })
             .eq('unique_key', itemKey)
             .then(({ error }) => {
-              if (error) console.error('Supabase tagme3at_26 direct update error:', error);
+              if (error) console.error(`Supabase ${activeTagmeTable} direct update error:`, error);
             });
 
-          // 2. Also call API endpoint
-          fetch('/api/tagme3at', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-            body: JSON.stringify({ uniqueKey: itemKey, updates: dbPayload })
-          }).catch(e => console.error('API Tagme3at sync error:', e));
+          // 2. Also call API endpoint (only for main tagme3at_26)
+          if (!isMarag3atMode) {
+            fetch('/api/tagme3at', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+              body: JSON.stringify({ uniqueKey: itemKey, updates: dbPayload })
+            }).catch(e => console.error('API Tagme3at sync error:', e));
+          }
         }
       }
 
       fetch('/api/task-metadata', {
          method: 'PUT',
          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-         body: JSON.stringify({ field, metadata: dict })
+         body: JSON.stringify({ field: targetField, metadata: dict })
       }).catch(e => console.error(e));
     }
 
@@ -2506,7 +2645,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
        globalChannelRef.current.send({
           type: 'broadcast',
           event: 'update',
-          payload: { itemKey, taskName, message, type, from: profile.name, field, dict }
+          payload: { itemKey, taskName, message, type, from: profile.name, field: targetField, dict }
        });
     }
   };
@@ -2521,19 +2660,19 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       .then(data => {
          if (data?.metadata) {
             const m = data.metadata;
-            console.log('[Sync] Metadata loaded from server:', Object.keys(m));
+            const k = (f: string) => metaKey(f);
             if (m.note_authors) { setNoteAuthors(prev => ({ ...prev, ...m.note_authors })); localStorage.setItem('note_authors', JSON.stringify(m.note_authors)); }
-            if (m.assigned_editors) { setAssignedEditors(m.assigned_editors); localStorage.setItem('assigned_editors', JSON.stringify(m.assigned_editors)); }
-            if (m.editor_notes) { setEditorNotes(m.editor_notes); localStorage.setItem('editor_notes', JSON.stringify(m.editor_notes)); }
-            if (m.marketing_notes) { setMarketingNotes(m.marketing_notes); localStorage.setItem('marketing_notes', JSON.stringify(m.marketing_notes)); }
-            if (m.assigned_opsheets) { setAssignedOpSheets(m.assigned_opsheets); localStorage.setItem('assigned_opsheets', JSON.stringify(m.assigned_opsheets)); }
-            if (m.assigned_branches) { setAssignedBranches(m.assigned_branches); localStorage.setItem('assigned_branches', JSON.stringify(m.assigned_branches)); }
-            if (m.assigned_dates) { setAssignedDates(m.assigned_dates); localStorage.setItem('assigned_dates', JSON.stringify(m.assigned_dates)); }
-            if (m.task_priorities) { setTaskPriorities(m.task_priorities); localStorage.setItem('task_priorities', JSON.stringify(m.task_priorities)); }
-            if (m.task_statuses) { setTaskStatuses(m.task_statuses); localStorage.setItem('task_statuses', JSON.stringify(m.task_statuses)); }
-            if (m.local_entries_v1) { setLocalEntries(m.local_entries_v1); localStorage.setItem('local_entries_v1', JSON.stringify(m.local_entries_v1)); }
-            if (m.tagme3at_transfers) { setTagmeTransfers(m.tagme3at_transfers); localStorage.setItem('tagme3at_transfers', JSON.stringify(m.tagme3at_transfers)); }
-            if (m.youtube_transfers) { setYoutubeItems(m.youtube_transfers); localStorage.setItem('youtube_transfers', JSON.stringify(m.youtube_transfers)); }
+            if (m[k('assigned_editors')]) { setAssignedEditors(m[k('assigned_editors')]); localStorage.setItem(k('assigned_editors'), JSON.stringify(m[k('assigned_editors')])); }
+            if (m[k('editor_notes')]) { setEditorNotes(m[k('editor_notes')]); localStorage.setItem(k('editor_notes'), JSON.stringify(m[k('editor_notes')])); }
+            if (m[k('marketing_notes')]) { setMarketingNotes(m[k('marketing_notes')]); localStorage.setItem(k('marketing_notes'), JSON.stringify(m[k('marketing_notes')])); }
+            if (m[k('assigned_opsheets')]) { setAssignedOpSheets(m[k('assigned_opsheets')]); localStorage.setItem(k('assigned_opsheets'), JSON.stringify(m[k('assigned_opsheets')])); }
+            if (m[k('assigned_branches')]) { setAssignedBranches(m[k('assigned_branches')]); localStorage.setItem(k('assigned_branches'), JSON.stringify(m[k('assigned_branches')])); }
+            if (m[k('assigned_dates')]) { setAssignedDates(m[k('assigned_dates')]); localStorage.setItem(k('assigned_dates'), JSON.stringify(m[k('assigned_dates')])); }
+            if (m[k('task_priorities')]) { setTaskPriorities(m[k('task_priorities')]); localStorage.setItem(k('task_priorities'), JSON.stringify(m[k('task_priorities')])); }
+            if (m[k('task_statuses')]) { setTaskStatuses(m[k('task_statuses')]); localStorage.setItem(k('task_statuses'), JSON.stringify(m[k('task_statuses')])); }
+            if (m[k('local_entries_v1')]) { setLocalEntries(m[k('local_entries_v1')]); localStorage.setItem(k('local_entries_v1'), JSON.stringify(m[k('local_entries_v1')])); }
+            if (m[k('tagme3at_transfers')]) { setTagmeTransfers(m[k('tagme3at_transfers')]); localStorage.setItem(k('tagme3at_transfers'), JSON.stringify(m[k('tagme3at_transfers')])); }
+            if (m[k('youtube_transfers')]) { setYoutubeItems(m[k('youtube_transfers')]); localStorage.setItem(k('youtube_transfers'), JSON.stringify(m[k('youtube_transfers')])); }
             if (m.assigned_bunny_links) { setAssignedBunnyLinks(m.assigned_bunny_links); localStorage.setItem('assigned_bunny_links', JSON.stringify(m.assigned_bunny_links)); }
             if (m.published_tasks) { setPublishedTasks(m.published_tasks); localStorage.setItem('published_tasks', JSON.stringify(m.published_tasks)); }
             if (m.shared_links) { setSharedLinks(m.shared_links); localStorage.setItem('shared_links', JSON.stringify(m.shared_links)); }
@@ -2548,7 +2687,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
          }
       })
       .catch(e => console.error(e));
-  }, [session?.access_token, profile?.id]);
+  }, [session?.access_token, profile?.id, metaKey]);
 
   const [subscribedTasks, setSubscribedTasks] = useState<string[]>(() => {
     try {
@@ -3801,6 +3940,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
         const cleanTitle = (entry.title || claimed.code).replace(/"/g, "'").trim();
         const scriptValue = `=HYPERLINK("${entry.url.trim()}", "${cleanTitle}")`;
         const nowIso = new Date().toISOString();
+        const defaultBy = getDefaultPhotographerByBranch(shootingAddForm.branch);
         const newRow = {
           date: new Date().toLocaleDateString('en-US'),
           branch: shootingAddForm.branch,
@@ -3814,7 +3954,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
           format: shootingAddForm.format,
           filmed: false,
           filmingDate: '',
-          by: '',
+          by: defaultBy,
           storage: '',
           notes: '',
           driveRaw: '',
@@ -3838,7 +3978,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
           format: newRow.format,
           filmed: false,
           filming_date: '',
-          by: '',
+          by: defaultBy,
           storage: '',
           notes: '',
           drive_raw: '',
@@ -4125,6 +4265,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
           return;
         } else {
           // Shooting & Ve
+          const defaultBy = getDefaultPhotographerByBranch(shootingAddForm.branch);
           const newShooting = {
             date: new Date().toLocaleDateString('en-US'),
             branch: shootingAddForm.branch,
@@ -4138,7 +4279,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
             format: shootingAddForm.format,
             filmed: false,
             filmingDate: '',
-            by: '',
+            by: defaultBy,
             storage: '',
             notes: '',
             driveRaw: shootingAddForm.driveRaw?.trim() || '',
@@ -4181,7 +4322,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
               format: newShooting.format,
               filmed: false,
               filming_date: '',
-              by: '',
+              by: newShooting.by || '',
               storage: '',
               notes: '',
               drive_raw: newShooting.driveRaw,
@@ -4289,7 +4430,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
           updatedAt: new Date().toISOString()
         };
 
-        const { error } = await supabase.from('tagme3at_26').insert([{
+        const { error } = await supabase.from(activeTagmeTable).insert([{
           unique_key: newKey,
           name: newTagme.name,
           filing_name: newTagme.filingName,
@@ -4312,7 +4453,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
         }]);
 
         if (error) {
-          console.error('Error inserting into tagme3at_26:', error);
+          console.error(`Error inserting into ${activeTagmeTable}:`, error);
           toast.error(`حدث خطأ أثناء الحفظ في قاعدة البيانات: ${error.message}`);
           return;
         }
@@ -4441,32 +4582,34 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   };
 
   useEffect(() => {
-    // Load directly from Supabase DB on app mount as the authoritative source of truth
-    fetch('/api/tagme3at').then(res => res.json()).then(data => {
-      if (data && data.items) {
-        const transfers = data.items.filter((i: any) => i.is_transfer).map((i: any) => ({
-          name: i.name, filingName: i.filing_name, opSheet: i.op_sheet, branch: i.branch, date: i.date,
-          notesMarketing: i.notes_marketing, editor: i.editor, notesEditors: i.notes_editors, done: i.done,
-          priority: i.priority, cancel: i.cancel, uniqueKey: i.unique_key, isTagmeTransfer: true,
-          thumbnailLink: i.thumbnail_link || '',
-          time: i.time || '',
-          youtubeLink: i.youtube_link || '',
-          uploaded: i.uploaded === true
-        }));
-        setTagmeTransfers(transfers);
-        localStorage.setItem('tagme3at_transfers', JSON.stringify(transfers));
-        
-        setEditorNotes(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.notes_editors) n[i.unique_key] = i.notes_editors; }); return n; });
-        setMarketingNotes(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.notes_marketing) n[i.unique_key] = i.notes_marketing; }); return n; });
-        setAssignedEditors(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.editor) n[i.unique_key] = i.editor; }); return n; });
-        setTaskStatuses(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.done) n[i.unique_key] = 'done'; }); return n; });
-        setTaskPriorities(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.priority) n[i.unique_key] = true; }); return n; });
-        setAssignedThumbnailLinks(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.thumbnail_link) n[i.unique_key] = i.thumbnail_link; }); return n; });
-        setAssignedTimes(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.time) n[i.unique_key] = i.time; }); return n; });
-        setAssignedYoutubeLinks(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.youtube_link) n[i.unique_key] = i.youtube_link; }); return n; });
-        setUploadedStatuses(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.uploaded !== undefined) n[i.unique_key] = i.uploaded; }); return n; });
-      }
-    }).catch(e => console.error("Error loading Tagme3at from Supabase DB:", e));
+    if (!isMarag3atMode) {
+      // Load directly from Supabase DB on app mount as the authoritative source of truth
+      fetch('/api/tagme3at').then(res => res.json()).then(data => {
+        if (data && data.items) {
+          const transfers = data.items.filter((i: any) => i.is_transfer).map((i: any) => ({
+            name: i.name, filingName: i.filing_name, opSheet: i.op_sheet, branch: i.branch, date: i.date,
+            notesMarketing: i.notes_marketing, editor: i.editor, notesEditors: i.notes_editors, done: i.done,
+            priority: i.priority, cancel: i.cancel, uniqueKey: i.unique_key, isTagmeTransfer: true,
+            thumbnailLink: i.thumbnail_link || '',
+            time: i.time || '',
+            youtubeLink: i.youtube_link || '',
+            uploaded: i.uploaded === true
+          }));
+          setTagmeTransfers(transfers);
+          localStorage.setItem('tagme3at_transfers', JSON.stringify(transfers));
+          
+          setEditorNotes(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.notes_editors) n[i.unique_key] = i.notes_editors; }); return n; });
+          setMarketingNotes(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.notes_marketing) n[i.unique_key] = i.notes_marketing; }); return n; });
+          setAssignedEditors(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.editor) n[i.unique_key] = i.editor; }); return n; });
+          setTaskStatuses(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.done) n[i.unique_key] = 'done'; }); return n; });
+          setTaskPriorities(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.priority) n[i.unique_key] = true; }); return n; });
+          setAssignedThumbnailLinks(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.thumbnail_link) n[i.unique_key] = i.thumbnail_link; }); return n; });
+          setAssignedTimes(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.time) n[i.unique_key] = i.time; }); return n; });
+          setAssignedYoutubeLinks(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.youtube_link) n[i.unique_key] = i.youtube_link; }); return n; });
+          setUploadedStatuses(prev => { const n = {...prev}; data.items.forEach((i: any) => { if(i.uploaded !== undefined) n[i.unique_key] = i.uploaded; }); return n; });
+        }
+      }).catch(e => console.error("Error loading Tagme3at from Supabase DB:", e));
+    }
 
     // Load cuts_overrides from Supabase DB task_metadata
     const token = session?.access_token || profile?.id;
@@ -5939,17 +6082,17 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
         const cur = prev['1535230545'] || 0;
         const nextVal = Math.max(0, cur + (isChecked ? 1 : -1));
         const next = { ...prev, ['1535230545']: nextVal };
-        try { localStorage.setItem('stage_uncompleted_counts_cache_v1', JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
         return next;
       });
 
       if (isChecked) {
-        // 1. Direct Supabase Client upsert to tagme3at_26
+        // 1. Direct Supabase Client upsert
         supabase
-          .from('tagme3at_26')
+          .from(activeTagmeTable)
           .upsert(dbRecord, { onConflict: 'unique_key' })
           .then(({ error }) => {
-            if (error) console.error('Error upserting tagme3at_26 transfer:', error);
+            if (error) console.error(`Error upserting ${activeTagmeTable} transfer:`, error);
             else notifyCoreCountsChanged(['1535230545']);
           });
 
@@ -5978,13 +6121,13 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
         };
         setTagmeDbRows(prev => [mappedTagme, ...prev.filter(x => x.uniqueKey !== uniqueKey)]);
       } else {
-        // Direct Supabase Client delete from tagme3at_26
+        // Direct Supabase Client delete
         supabase
-          .from('tagme3at_26')
+          .from(activeTagmeTable)
           .delete()
           .eq('unique_key', uniqueKey)
           .then(({ error }) => {
-            if (error) console.error('Error deleting tagme3at_26 transfer:', error);
+            if (error) console.error(`Error deleting ${activeTagmeTable} transfer:`, error);
             else notifyCoreCountsChanged(['1535230545']);
           });
 
@@ -6022,7 +6165,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       }
       
       const token = session?.access_token || profile?.id;
-      if (token) {
+      if (token && !isMarag3atMode) {
         if (isChecked && updatedList.length > 0) {
           const itemToPost = updatedList[0];
           fetch('/api/tagme3at', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }, body: JSON.stringify(itemToPost) }).catch(() => {});
@@ -6031,13 +6174,14 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
         }
       }
 
+      const targetName = isMarag3atMode ? 'المراجعات' : 'التجميعات';
       syncState('tagme3at_transfers', updatedList, uniqueKey, item.name || 'مهمة محولة', isChecked ? 'tagme_transfer' : 'tagme_untransfer', 
-        isChecked ? `🔄 تم تحويل درس: "${item.name}" إلى التجميعات` : `↩️ تم إلغاء تحويل درس: "${item.name}" من التجميعات`);
+        isChecked ? `🔄 تم تحويل درس: "${item.name}" إلى ${targetName}` : `↩️ تم إلغاء تحويل درس: "${item.name}" من ${targetName}`);
       return updatedList;
     });
 
     if (isChecked) {
-      const targetStage = { gid: '1535230545', label: 'تجميعات' };
+      const targetStage = { gid: '1535230545', label: isMarag3atMode ? 'مراجعات' : 'تجميعات' };
       setActiveTagmeToast({ item, stage: targetStage, uniqueKey });
       setTimeout(() => {
         setActiveTagmeToast(prev => prev?.uniqueKey === uniqueKey ? null : prev);
@@ -6148,7 +6292,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
       updatedAt: new Date().toISOString()
     };
 
-    const targetTable = STAGE_TABLE_MAP[stage.gid];
+    const targetTable = activeStageTableMap[stage.gid];
     if (!isDemo && targetTable) {
       try {
         await supabase.from(targetTable).insert([{
@@ -6196,16 +6340,16 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   };
 
   useEffect(() => {
-    const saved = localStorage.getItem('youtube_transfers');
+    const saved = localStorage.getItem(metaKey('youtube_transfers'));
     if (saved) {
       try { setYoutubeItems(JSON.parse(saved)); } catch (e) {}
     }
-  }, []);
+  }, [metaKey]);
 
   const handleYoutubeToggle = async (item: any, isChecked: boolean) => {
     const stage = getTargetStageGid(item);
     const uniqueKey = 'yt-' + (item.uniqueKey || generateKey(item));
-    const targetTable = STAGE_TABLE_MAP[stage.gid];
+    const targetTable = activeStageTableMap[stage.gid];
 
     const itemDuration = item.exactDuration || formatDuration((item.finalMinutes && String(item.finalMinutes).trim() !== '0') ? item.finalMinutes : item.rawMinutes) || item.time || '';
     const newItem = {
@@ -6366,10 +6510,10 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
   };
 
   const stages = [
-    { label: 'الرئيسية', gid: 'home', icon: Home, colorHex: '#6366f1' },
+    ...(!isMarag3atMode ? [{ label: 'الرئيسية', gid: 'home', icon: Home, colorHex: '#6366f1' }] : []),
     { label: 'OP 25/26', gid: '1476192399', icon: Briefcase, colorHex: '#8b5cf6' },
     { label: 'OP 26/27', gid: 'op_27', icon: Briefcase, colorHex: '#3b82f6' },
-    { label: 'تجميعات', gid: '1535230545', icon: Layers, colorHex: '#10b981' },
+    { label: isMarag3atMode ? 'مراجعات' : 'تجميعات', gid: '1535230545', icon: Layers, colorHex: '#10b981' },
     { label: 'Junior 4', gid: '497207661', icon: GraduationCap, colorHex: '#b49fee' },
     { label: 'Junior 5', gid: '96752860', icon: GraduationCap, colorHex: '#92dcf7' },
     { label: 'Junior 6', gid: '346788121', icon: GraduationCap, colorHex: '#ff7843' },
@@ -6379,7 +6523,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
     { label: 'Senior 1', gid: '1640460225', icon: GraduationCap, colorHex: '#61c4be' },
     { label: 'Senior 2', gid: '595027661', icon: GraduationCap, colorHex: '#00a2ff' },
     { label: 'Senior 3', gid: '286303232', icon: GraduationCap, colorHex: '#8b5cf6' },
-    { label: 'إحصائيات التجميعات 📊', gid: 'analytics_tagme3at', icon: BarChart3, colorHex: '#10b981' },
+    { label: isMarag3atMode ? 'إحصائيات المراجعات 📊' : 'إحصائيات التجميعات 📊', gid: 'analytics_tagme3at', icon: BarChart3, colorHex: '#10b981' },
   ];
 
   const designersStages = [
@@ -6644,6 +6788,10 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
           } else if (key === 'editCheck') {
             const isEditReq = item.editCheck === true || item.edit_check === true || String(item.editCheck).toLowerCase() === 'true';
             if (val === 'TRUE' && !isEditReq) return;
+          } else if (key === 'autoYear') {
+            if (detectYearFromItem(item) !== val) return false;
+          } else if (key === 'autoSubject') {
+            if (detectSubjectFromItem(item) !== val) return false;
           } else if (key === 'done') {
             const isItemDone = item.done === true || item.done === 'TRUE' || String(item.done).toLowerCase() === 'true';
             if ((val === 'Done' || val === 'TRUE' || val === 'تم') && !isItemDone) return;
@@ -6854,6 +7002,10 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
             const isFilmed = item.filmed === true || item.filmed === 'TRUE' || String(item.filmed).toLowerCase() === 'true';
             const hasRaw = Boolean(String(item.driveRaw || item.drive_raw || '').trim());
             if (val === 'TRUE' && (!isFilmed || hasRaw)) return false;
+          } else if (key === 'autoYear') {
+            if (detectYearFromItem(item) !== val) return false;
+          } else if (key === 'autoSubject') {
+            if (detectSubjectFromItem(item) !== val) return false;
           } else if (key === 'done') {
             const isItemDone = item.done === true || item.done === 'TRUE' || String(item.done).toLowerCase() === 'true';
             if ((val === 'Done' || val === 'TRUE' || val === 'تم') && !isItemDone) return false;
@@ -7021,7 +7173,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
         <th className="px-4 py-4 text-center th-style text-purple-400 font-bold">نشر يوتيوب</th>
         <th className="px-4 py-4 text-center th-style text-purple-400 font-bold">
           <div className="flex items-center justify-center gap-1.5">
-            <span>تجميعة 🔗</span>
+            <span>{isMarag3atMode ? 'مراجعة 📚' : 'تجميعة 🔗'}</span>
             {selectedForMerge.length > 0 && (
               <span className="bg-purple-600 text-white text-[10px] px-1.5 py-0.5 rounded-full">{selectedForMerge.length}</span>
             )}
@@ -7042,6 +7194,8 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
           <th className="px-3 py-4 text-center th-style">Status</th>
           {!isSimple && <th className="px-3 py-4 text-center th-style">Editor Notes</th>}
           <th className="px-8 py-4 text-center th-style text-purple-400 font-bold" id="tour-priority-col">Priority</th>
+          {isMarag3atMode && <th className="px-6 py-4 text-center th-style text-orange-400 font-bold">Postponed</th>}
+          {isMarag3atMode && <th className="px-6 py-4 text-center th-style text-sky-400 font-bold">Intro</th>}
         </>
       );
     }
@@ -7459,7 +7613,8 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
           {stages.filter(s => s.gid === 'home' || s.gid === '1476192399' || s.gid === 'op_27' || s.gid === '1535230545').filter(stage => {
             if (stage.gid === 'home') return true;
             if (!profile) return true;
-            return PERMISSIONS.canViewTab(profile.role, stage.label, profile.allowed_tabs ?? []);
+            const permLabel = stage.gid === '1535230545' ? 'تجميعات' : stage.label;
+            return PERMISSIONS.canViewTab(profile.role, permLabel, profile.allowed_tabs ?? []);
           }).map((stage) => (
             <SidebarItem
               key={stage.gid}
@@ -7492,6 +7647,28 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
 
           {/* Mode Selector (Segmented control between Operations, Reels, and Designers) */}
           {(() => {
+            if (isMarag3atMode) {
+              return (
+                <div className="mt-2 mb-4 px-1 space-y-2">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-indigo-500/15 border border-indigo-500/30">
+                    <span className="text-[11px] font-black text-indigo-300 arabic-text">📚 قسم المراجعات المستقل</span>
+                    <a
+                      href="/"
+                      className="text-[10px] font-bold text-white/80 hover:text-white bg-white/10 hover:bg-white/20 px-2 py-1 rounded-lg flex items-center gap-1 transition-all"
+                    >
+                      <span>الرئيسي</span>
+                      <ExternalLink size={10} />
+                    </a>
+                  </div>
+                  <div className="px-2.5 py-1.5 rounded-xl bg-white/[0.02] border border-white/[0.05] flex items-center justify-between gap-1 text-[9px] text-muted-foreground select-none" dir="rtl">
+                    <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" /><span className="text-rose-300 font-bold">انتظار</span></div>
+                    <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" /><span className="text-orange-300 font-bold">قيد العمل</span></div>
+                    <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" /><span className="text-amber-300 font-bold">نواقص</span></div>
+                    <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" /><span className="text-emerald-300 font-bold">مكتمل</span></div>
+                  </div>
+                </div>
+              );
+            }
             const MARKETING_LABELS = ['OP 25/26','Operations','OP 26/27','تجميعات','إحصائيات التجميعات 📊','Junior 4','Junior 5','Junior 6','Middle 1','Middle 2','Middle 3','Senior 1','Senior 2','Senior 3'];
             const REELS_LABELS = ['Shooting','Ve','CUTS','إدارة المحررين والقوائم','احصائيات الريلز','Calendar'];
             const DESIGNERS_LABELS = ['Designers','احصائيات تصاميم','إدارة الفريق والقوائم'];
@@ -7579,7 +7756,8 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
             )
               .filter(stage => {
                 if (!profile) return true;
-                return PERMISSIONS.canViewTab(profile.role, stage.label, profile.allowed_tabs ?? []);
+                const permLabel = stage.gid === 'analytics_tagme3at' ? 'إحصائيات التجميعات 📊' : stage.label;
+                return PERMISSIONS.canViewTab(profile.role, permLabel, profile.allowed_tabs ?? []);
               })
               .map((stage) => (
               <SidebarItem
@@ -7700,13 +7878,40 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
         </main>
       ) : (
         <main className="flex-1 flex flex-col min-w-0 bg-[#05070a]">
-        <header className="px-12 py-10 flex justify-between items-end bg-background/30 backdrop-blur-3xl relative z-10 border-b border-white/[0.03]">
+        {isMarag3atMode && (
+          <div className="w-full px-12 py-2.5 bg-gradient-to-r from-indigo-700/90 via-purple-700/90 to-indigo-700/90 border-b border-indigo-400/40 flex items-center justify-between gap-4 flex-wrap" dir="rtl">
+            <div className="flex items-center gap-3">
+              <span className="text-lg">📚</span>
+              <div className="leading-tight">
+                <div className="text-sm font-black text-white arabic-text">وضع المراجعات المستقل (MARAG3AT MODE)</div>
+                <div className="text-[11px] text-indigo-100/80 arabic-text">كل التعديلات هنا تُحفظ في جداول المراجعات المنفصلة فقط — ولا تمس التجميعات أو شيتات المراحل الأصلية</div>
+              </div>
+            </div>
+            <a
+              href="/"
+              className="px-3.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
+            >
+              <span>العودة للنظام الرئيسي</span>
+              <ExternalLink size={12} />
+            </a>
+          </div>
+        )}
+        <header className="px-12 py-8 flex flex-col gap-5 bg-background/30 backdrop-blur-3xl relative z-10 border-b border-white/[0.03]">
+          <div className="flex justify-between items-end w-full gap-4 flex-wrap">
           <motion.div key={activeLabel} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="space-y-2">
             <div className="flex items-center gap-3 text-primary mb-1 uppercase tracking-[0.3em] font-black text-[10px]">
               <Clock size={12} />
               <span>Real-time Operational Link</span>
             </div>
-            <h2 className="text-5xl font-black arabic-text tracking-tighter">{activeLabel}</h2>
+            <h2 className="text-5xl font-black arabic-text tracking-tighter">
+              {(() => {
+                const clean = String(activeLabel || '').replace(/مراجعات\s+مراجعات/g, 'مراجعات').trim();
+                if (!isMarag3atMode) return clean;
+                if (activeGid === '1535230545') return 'مراجعات';
+                if (isStageTab && !clean.startsWith('مراجعات')) return `مراجعات ${clean}`;
+                return clean;
+              })()}
+            </h2>
             <p className="text-[10px] text-muted opacity-40 uppercase tracking-widest font-bold">
               {loading ? 'Syncing...' : `${filteredData.length} record${filteredData.length !== 1 ? 's' : ''} loaded`}
             </p>
@@ -7900,6 +8105,136 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
               </button>
             )}
           </div>
+          </div>
+
+          {/* ─── Compact Header Mini Progress Strip + 9-Stages Bar (in /marag3at) ─── */}
+          {isMarag3atMode && (() => {
+            const tabSource = isTagme3at ? tagmeDbRows : isStageTab ? stageDbRows : combinedData;
+            const tabTotal = Array.isArray(tabSource) ? tabSource.length : 0;
+            const tabDone = Array.isArray(tabSource)
+              ? tabSource.filter((r: any) =>
+                  isStageTab
+                    ? (r.delivered === true || r.isTagme3a === true || r.uploaded === true)
+                    : (r.done === true || String(r.done) === 'true')
+                ).length
+              : 0;
+            const tabPct = tabTotal > 0 ? Math.round((tabDone / tabTotal) * 100) : 0;
+
+            return (
+              <div className="w-full pt-3 border-t border-white/[0.06] space-y-2.5" dir="rtl">
+                {/* Compact Row 1: Tab % + Overall % + Today + YouTube Uploaded */}
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5">
+                  <div className={`px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 ${
+                    tabPct === 100 && tabTotal > 0
+                      ? 'bg-emerald-500/15 border-emerald-400/40'
+                      : 'bg-white/[0.03] border-white/10'
+                  }`}>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+                        <span className="text-slate-300 arabic-text truncate">التاب ({isTagme3at ? 'مراجعات' : activeLabel})</span>
+                        <span className="font-mono font-black text-indigo-300">{tabDone}/{tabTotal} · {tabPct}%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${tabPct === 100 && tabTotal > 0 ? 'bg-emerald-400' : 'bg-indigo-500'}`}
+                          style={{ width: `${Math.min(100, tabPct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className={`px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 ${
+                    marag3atGlobalStats.overallPct === 100 && marag3atGlobalStats.overallTotal > 0
+                      ? 'bg-emerald-500/15 border-emerald-400/40'
+                      : 'bg-white/[0.03] border-white/10'
+                  }`}>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+                        <span className="text-slate-300 arabic-text">إجمالي المراجعات</span>
+                        <span className="font-mono font-black text-emerald-400">
+                          {marag3atGlobalStats.overallDone}/{marag3atGlobalStats.overallTotal} · {marag3atGlobalStats.overallPct}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                          style={{ width: `${Math.min(100, marag3atGlobalStats.overallPct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="px-3.5 py-2 rounded-xl bg-amber-500/[0.07] border border-amber-500/25 flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-amber-200 arabic-text">⚡ إنجاز اليوم</span>
+                    <span className="text-sm font-black font-mono text-amber-300">
+                      {marag3atGlobalStats.todayDone} <span className="text-[10px] text-slate-400 arabic-text">مراجعة</span>
+                    </span>
+                  </div>
+
+                  <div className="px-3.5 py-2 rounded-xl bg-rose-500/[0.07] border border-rose-500/25">
+                    <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+                      <span className="text-rose-200 arabic-text">▶️ المرفوع يوتيوب</span>
+                      <span className="font-mono font-black text-rose-300">
+                        {marag3atGlobalStats.uploadedCount}/{marag3atGlobalStats.uploadedBase} · {marag3atGlobalStats.uploadedPct}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-rose-500 transition-all duration-500"
+                        style={{ width: `${Math.min(100, marag3atGlobalStats.uploadedPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Compact Row 2: 9-Stages Mini Bar */}
+                {marag3atGlobalStats.stagesMini.length > 0 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+                    <span className="text-[10px] font-black text-indigo-300 arabic-text pl-1 shrink-0">نسب المراحل:</span>
+                    <div className="grid grid-cols-9 gap-1.5 flex-1 min-w-[620px]">
+                      {marag3atGlobalStats.stagesMini.map((st) => {
+                        const isAct = activeGid === st.gid;
+                        const isFull = st.total > 0 && st.pct === 100;
+                        return (
+                          <button
+                            key={st.gid}
+                            type="button"
+                            onClick={() => {
+                              setActiveGid(st.gid);
+                              setActiveLabel(st.label);
+                              setStatusFilter('All');
+                              setColFilters({});
+                            }}
+                            className={`px-2 py-1 rounded-lg border transition-all cursor-pointer ${
+                              isAct
+                                ? 'bg-indigo-600/30 border-indigo-400 shadow-sm'
+                                : isFull
+                                ? 'bg-emerald-500/15 border-emerald-500/35 hover:bg-emerald-500/25'
+                                : 'bg-white/[0.03] border-white/10 hover:bg-white/[0.08]'
+                            }`}
+                            title={`${st.label}: ${st.done}/${st.total} (${st.pct}%)`}
+                          >
+                            <div className="flex items-center justify-between text-[10px] font-black font-mono">
+                              <span className="text-white">{st.short}</span>
+                              <span className={isFull ? 'text-emerald-400' : st.total > 0 ? 'text-cyan-300' : 'text-slate-500'}>
+                                {st.pct}%
+                              </span>
+                            </div>
+                            <div className="h-1 w-full rounded-full bg-white/10 overflow-hidden mt-0.5">
+                              <div
+                                className={`h-full rounded-full transition-all duration-500 ${isFull ? 'bg-emerald-400' : 'bg-cyan-400'}`}
+                                style={{ width: `${Math.min(100, st.pct)}%` }}
+                              />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </header>
 
         {/* Add Entry Glass Modal */}
@@ -9197,6 +9532,73 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
             </div>
           )}
 
+          {/* Auto Year/Grade Filter from Code (in /marag3at) */}
+          {isMarag3atMode && isTagme3at && (() => {
+            const YEAR_ORDER = ['Junior 4', 'Junior 5', 'Junior 6', 'Middle 1', 'Middle 2', 'Middle 3', 'Senior 1', 'Senior 2', 'Senior 3'];
+            const yearCounts: Record<string, number> = {};
+            combinedData.forEach((item: any) => {
+              const y = detectYearFromItem(item);
+              if (y) yearCounts[y] = (yearCounts[y] || 0) + 1;
+            });
+            const yearsPresent = YEAR_ORDER.filter((y) => (yearCounts[y] || 0) > 0).map((y) => [y, yearCounts[y]] as const);
+            if (yearsPresent.length === 0) return null;
+            const currentYear = colFilters.autoYear || 'All';
+
+            return (
+              <div className="flex items-center gap-2 flex-wrap p-3 rounded-2xl bg-indigo-500/[0.05] border border-indigo-500/20 animate-fadeIn" dir="rtl">
+                <span className="text-xs font-black text-indigo-300 arabic-text ml-1">
+                  🎓 فلتر السنين التلقائي:
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setColFilters((prev) => {
+                      const next = { ...prev };
+                      delete next.autoYear;
+                      return next;
+                    })
+                  }
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                    currentYear === 'All'
+                      ? 'bg-indigo-600 text-white border-indigo-400 shadow-md font-black'
+                      : 'bg-white/5 border-white/10 text-muted hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  الكل ({combinedData.length})
+                </button>
+                {yearsPresent.map(([yr, cnt]) => {
+                  const active = currentYear === yr;
+                  return (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() =>
+                        setColFilters((prev) => {
+                          const next = { ...prev };
+                          if (next.autoYear === yr) delete next.autoYear;
+                          else next.autoYear = yr;
+                          return next;
+                        })
+                      }
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                        active
+                          ? 'bg-indigo-600 text-white border-indigo-400 shadow-md font-black scale-105'
+                          : 'bg-white/5 border-white/10 text-slate-200 hover:bg-indigo-500/15 hover:border-indigo-400/40'
+                      }`}
+                    >
+                      <span>{yr}</span>
+                      <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono ${
+                        active ? 'bg-black/30 text-white' : 'bg-white/10 text-indigo-300'
+                      }`}>
+                        {cnt}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
           {/* Sort & Order Bar */}
           <div className="flex items-center justify-end gap-3 text-xs bg-white/[0.02] border border-white/[0.04] p-3.5 rounded-2xl animate-fadeIn" dir="rtl">
             <span className="font-bold text-muted ml-2"> ترتيب حسب:</span>
@@ -9535,8 +9937,8 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
 
           {/* Page Announcement Bar for All Pages */}
           <PageAnnouncementBar
-            pageKey={activeGid}
-            pageLabel={activeLabel}
+            pageKey={isMarag3atMode ? `mrg_${activeGid}` : activeGid}
+            pageLabel={String(activeLabel || '').replace(/مراجعات\s+مراجعات/g, 'مراجعات')}
             userRole={profile?.role}
             userName={profile?.name || profile?.email}
           />
@@ -9569,6 +9971,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
           ) : isOp27 ? (
             <Op27View
               youtubeItems={youtubeItems}
+              isMarag3atMode={isMarag3atMode}
               onNavigateToStage={(gid, label, uniqueKey) => {
                 setActiveGid(gid);
                 setActiveLabel(label);
@@ -9590,7 +9993,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
               }}
               onExecuteMergeToStage={async (mergedItem, targetStageGid, combinedNames) => {
                 // 1. Insert to Supabase stage table
-                const targetTable = STAGE_TABLE_MAP[targetStageGid];
+                const targetTable = activeStageTableMap[targetStageGid];
                 if (!isDemo && targetTable) {
                   try {
                     await supabase.from(targetTable).insert([{
@@ -9634,7 +10037,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
               onExecuteSingleTransfer={async (taskItem: any, isAdd: boolean) => {
                 const targetStage = getTargetStage26(taskItem);
                 const uniqueKey = 'yt-op27-' + taskItem.id;
-                const targetTable = STAGE_TABLE_MAP[targetStage.gid];
+                const targetTable = activeStageTableMap[targetStage.gid];
 
                 if (isAdd) {
                   // Get duration from cache if available
@@ -10247,7 +10650,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
                           const candidates = [key, item.uniqueKey, item.id, item.name].filter(Boolean).map(c => String(c).trim().toLowerCase().replace(/^tgm-/, ''));
                           return candidates.some(c => c === ck || c.includes(ck) || ck.includes(c));
                         }) || (item.editor && item.editor.toLowerCase() === profile?.name?.toLowerCase());
-                        return <TagmeRow key={idx} item={item} index={idx} isSimple={tagmeViewMode === 'SIMPLE'} onUpdateEditor={handleUpdateEditor} editorsList={editorsList} onUpdateEditorNotes={handleUpdateEditorNotes} onUpdateMarketingNotes={handleUpdateMarketingNotes} opSheetsList={opSheetsList} branchesList={branchesList} onUpdateOpSheet={handleUpdateOpSheet} onUpdateBranch={handleUpdateBranch} onUpdateDate={handleUpdateDate} isGlowing={isGlowing} liveData={liveData} canRaisePriority={canRaisePriority || isItemPri} priorityLimit={tabLimit} onStatusChange={handleStatusChange} isSubscribed={isSubscribed} onToggleSubscribe={() => toggleSubscribe(item.uniqueKey || key)} priorityOverride={isItemPri} statusOverride={taskStatuses[key] || taskStatuses[item.uniqueKey] || taskStatuses[item.id] || (item.done !== undefined || item.cancel !== undefined || item.missingDetails !== undefined || item.missing_details !== undefined ? { done: item.done === true, cancel: item.cancel === true || item.missingDetails === true || item.missing_details === true, missingDetails: item.missingDetails === true || item.missing_details === true || item.cancel === true } : undefined)} onUpdateThumbnailLink={handleUpdateThumbnailLink} onUpdateTime={handleUpdateTime} onUpdateYoutubeLink={handleUpdateYoutubeLink} onUpdateUploaded={handleUpdateUploaded} onShowPriorityLimitModal={(limit: number) => setPriorityLimitModal({ isOpen: true, limit })} />;
+                        return <TagmeRow key={idx} showPostpone={isMarag3atMode} onTogglePostpone={(k: string, v: boolean) => updateTagme3atDbField(k, 'postponed', v)} onToggleIntro={(k: string, v: boolean) => updateTagme3atDbField(k, 'intro', v)} item={item} index={idx} isSimple={tagmeViewMode === 'SIMPLE'} onUpdateEditor={handleUpdateEditor} editorsList={editorsList} onUpdateEditorNotes={handleUpdateEditorNotes} onUpdateMarketingNotes={handleUpdateMarketingNotes} opSheetsList={opSheetsList} branchesList={branchesList} onUpdateOpSheet={handleUpdateOpSheet} onUpdateBranch={handleUpdateBranch} onUpdateDate={handleUpdateDate} isGlowing={isGlowing} liveData={liveData} canRaisePriority={canRaisePriority || isItemPri} priorityLimit={tabLimit} onStatusChange={handleStatusChange} isSubscribed={isSubscribed} onToggleSubscribe={() => toggleSubscribe(item.uniqueKey || key)} priorityOverride={isItemPri} statusOverride={taskStatuses[key] || taskStatuses[item.uniqueKey] || taskStatuses[item.id] || (item.done !== undefined || item.cancel !== undefined || item.missingDetails !== undefined || item.missing_details !== undefined ? { done: item.done === true, cancel: item.cancel === true || item.missingDetails === true || item.missing_details === true, missingDetails: item.missingDetails === true || item.missing_details === true || item.cancel === true } : undefined)} onUpdateThumbnailLink={handleUpdateThumbnailLink} onUpdateTime={handleUpdateTime} onUpdateYoutubeLink={handleUpdateYoutubeLink} onUpdateUploaded={handleUpdateUploaded} onShowPriorityLimitModal={(limit: number) => setPriorityLimitModal({ isOpen: true, limit })} />;
                       }
                       if (activeGid === '0') {
                         const isSubscribed = Boolean(
@@ -10342,7 +10745,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
                 </div>
                 <div className="flex flex-col text-right" dir="rtl">
                   <span className="text-base font-bold text-white arabic-text flex items-center gap-2">
-                    <span>تم تحديد عدة دروس لتجميعها معاً في يوتيوب 🔗</span>
+                    <span>{isMarag3atMode ? 'تم تحديد عدة دروس لإرسالها للمراجعات 📚' : 'تم تحديد عدة دروس لتجميعها معاً في يوتيوب 🔗'}</span>
                     {selectedForMerge[0]?.teacher && (
                       <span className="text-xs bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2.5 py-0.5 rounded-lg">
                         المدرس: {selectedForMerge[0].teacher}
@@ -10358,7 +10761,7 @@ export function App({ isDemoMode = false }: { isDemoMode?: boolean } = {}) {
                   onClick={handleExecuteMerge}
                   className="px-6 py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold arabic-text rounded-2xl shadow-lg shadow-purple-600/40 transition-all scale-105 cursor-pointer flex items-center gap-2"
                 >
-                  <span>تجميع وتحويل للمرحلة 🚀</span>
+                  <span>{isMarag3atMode ? 'إرسال للمراجعات 🚀' : 'تجميع وتحويل للمرحلة 🚀'}</span>
                 </button>
                 <button
                   onClick={() => setSelectedForMerge([])}
@@ -10792,6 +11195,15 @@ function AppWithAuth({ isDemoMode = false }: { isDemoMode?: boolean }) {
   }
 
   if (!user && !profile && !isDemo) return <LoginPage />;
+
+  const isMarag3at = typeof window !== 'undefined' && (
+    window.location.pathname.toLowerCase().includes('marag3at') ||
+    window.location.search.toLowerCase().includes('marag3at')
+  );
+  if (isMarag3at) {
+    return <App isDemoMode={isDemo} isMarag3atMode={true} />;
+  }
+
   return <App isDemoMode={isDemo} />;
 }
 

@@ -6912,12 +6912,13 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
       all++;
       const isDone = item.done === true || item.done === 'TRUE' || String(item.done).toLowerCase() === 'true';
-      const isMissing = item.missingDetails === true || item.missingDetails === 'TRUE' || String(item.missingDetails).toLowerCase() === 'true';
+      const isProblem = activeGid === '0' && (item.problem === true || item.problem === 'TRUE' || String(item.problem).toLowerCase() === 'true');
+      const isMissing = item.missingDetails === true || item.missingDetails === 'TRUE' || String(item.missingDetails).toLowerCase() === 'true' || isProblem;
       const isCanceled = item.canceled === true || item.canceled === 'TRUE' || String(item.canceled).toLowerCase() === 'true';
       const isFilmed = item.filmed === true || item.filmed === 'TRUE' || String(item.filmed).toLowerCase() === 'true';
 
       if (isDone) done++;
-      if (isMissing) missing++;
+      if (!isDone && !isCanceled && isMissing) missing++;
       if (isCanceled) canceled++;
       if (isFilmed) filmed++;
       const isPending = activeGid === '1436746012'
@@ -7044,12 +7045,13 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
       if (isReelsStage && statusFilter !== 'All') {
         const isDone = item.done === true || item.done === 'TRUE' || String(item.done).toLowerCase() === 'true';
-        const isMissing = item.missingDetails === true || item.missingDetails === 'TRUE' || String(item.missingDetails).toLowerCase() === 'true';
+        const isProblem = activeGid === '0' && (item.problem === true || item.problem === 'TRUE' || String(item.problem).toLowerCase() === 'true');
+        const isMissing = item.missingDetails === true || item.missingDetails === 'TRUE' || String(item.missingDetails).toLowerCase() === 'true' || isProblem;
         const isCanceled = item.canceled === true || item.canceled === 'TRUE' || String(item.canceled).toLowerCase() === 'true';
         const isFilmed = item.filmed === true || item.filmed === 'TRUE' || String(item.filmed).toLowerCase() === 'true';
 
         if (statusFilter === 'Done' && !isDone) return false;
-        if (statusFilter === 'Missing' && !isMissing) return false;
+        if (statusFilter === 'Missing' && (isDone || isCanceled || !isMissing)) return false;
         if (statusFilter === 'Canceled' && !isCanceled) return false;
         if (statusFilter === 'Filmed' && !isFilmed) return false;
         if (statusFilter === 'Pending') {

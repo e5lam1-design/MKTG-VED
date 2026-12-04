@@ -190,10 +190,15 @@ export const TagmeRow = ({
   onDeleteItem,
   showPostpone,
   onTogglePostpone,
-  onToggleIntro
+  onToggleIntro,
+  onUpdateIntroDate
 }: any) => {
   const isIntroItem = item.intro === true || String(item.intro) === 'true';
   const isPostponedItem = item.postponed === true || String(item.postponed) === 'true';
+  const [introDateVal, setIntroDateVal] = useState(item.introDate || item.intro_date || '');
+  useEffect(() => {
+    setIntroDateVal(item.introDate || item.intro_date || '');
+  }, [item.introDate, item.intro_date]);
   const { profile } = useAuth();
   const done = statusOverride?.done === true || item.done === true || String(item.done) === 'true';
   const cancel = statusOverride?.cancel === true || item.cancel === true || String(item.cancel) === 'true';
@@ -569,7 +574,17 @@ export const TagmeRow = ({
       {showPostpone && (
         <td className={`${isSimple ? 'px-4' : 'px-6'} py-6 text-center`}>
           <button
-            onClick={() => onToggleIntro && onToggleIntro(item.uniqueKey || generateKey(item), !isIntroItem)}
+            onClick={() => {
+              const rowKey = item.uniqueKey || generateKey(item);
+              const nextIntro = !isIntroItem;
+              if (onToggleIntro) onToggleIntro(rowKey, nextIntro);
+              if (nextIntro && !/^\d{4}-\d{2}-\d{2}$/.test(introDateVal.trim())) {
+                const now = new Date();
+                const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                setIntroDateVal(todayIso);
+                if (onUpdateIntroDate) onUpdateIntroDate(rowKey, todayIso);
+              }
+            }}
             className={`w-11 h-11 rounded-2xl flex items-center justify-center mx-auto transition-all duration-300 cursor-pointer ${
               isIntroItem
                 ? 'bg-sky-500 text-white shadow-[0_0_20px_rgba(14,165,233,0.6)] ring-2 ring-sky-300 scale-110'
@@ -579,6 +594,70 @@ export const TagmeRow = ({
           >
             <Clapperboard size={20} />
           </button>
+        </td>
+      )}
+      {showPostpone && (
+        <td className={`${isSimple ? 'px-3 py-4' : 'px-4 py-6'} text-center`}>
+          {isIntroItem ? (
+            <input
+              type="date"
+              value={/^\d{4}-\d{2}-\d{2}$/.test(introDateVal.trim()) ? introDateVal.trim() : ''}
+              onChange={(e) => {
+                const val = e.target.value;
+                setIntroDateVal(val);
+                if (onUpdateIntroDate) {
+                  onUpdateIntroDate(item.uniqueKey || generateKey(item), val);
+                }
+              }}
+              className="w-full min-w-[135px] max-w-[165px] mx-auto px-3 py-2 rounded-xl text-xs font-mono font-bold text-center outline-none transition-all border bg-sky-500/15 border-sky-400/50 text-sky-200 focus:border-sky-300 focus:bg-sky-500/20 cursor-pointer [color-scheme:dark]"
+            />
+          ) : (
+            <input
+              type="text"
+              dir="auto"
+              value={introDateVal}
+              onChange={(e) => setIntroDateVal(e.target.value)}
+              onBlur={() => {
+                const trimmed = introDateVal.trim();
+                const prev = String(item.introDate || item.intro_date || '').trim();
+                if (trimmed !== prev && onUpdateIntroDate) {
+                  onUpdateIntroDate(item.uniqueKey || generateKey(item), trimmed);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.currentTarget.blur();
+                }
+              }}
+              placeholder="اكتب ملاحظة..."
+              className={`w-full min-w-[135px] max-w-[180px] mx-auto px-3 py-2 rounded-xl text-xs font-bold text-center outline-none transition-all border arabic-text ${
+                introDateVal.trim()
+                  ? 'bg-white/[0.06] border-white/20 text-slate-200 focus:border-sky-400/60'
+                  : 'bg-white/[0.04] border-white/10 text-white placeholder:text-muted/50 focus:border-sky-400/60 focus:bg-white/[0.07]'
+              }`}
+            />
+          )}
+        </td>
+      )}
+      {showPostpone && (
+        <td className={`${isSimple ? 'px-3 py-4' : 'px-4 py-6'} text-center`}>
+          <input
+            type="text"
+            value={timeVal}
+            onChange={(e) => setTimeVal(e.target.value)}
+            onBlur={() => {
+              if (timeVal !== (item.time || '') && onUpdateTime) {
+                onUpdateTime(item.uniqueKey || generateKey(item), timeVal);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              }
+            }}
+            placeholder="0:00:00"
+            className="bg-white/5 border border-white/10 hover:border-emerald-500/50 rounded-xl px-2.5 py-1.5 text-xs font-bold text-emerald-400 text-center outline-none focus:bg-[#0b1019] focus:border-emerald-500/50 focus:ring-2 focus:ring-emerald-500/50 transition-all shadow-inner font-mono w-24"
+          />
         </td>
       )}
     </motion.tr>

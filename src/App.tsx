@@ -142,6 +142,14 @@ import { ShootingRow } from './components/rows/ShootingRow';
 import { CutsRow } from './components/rows/CutsRow';
 const TagmeAnalyticsDashboard = React.lazy(() => import('./components/TagmeAnalyticsDashboard').then(m => ({ default: m.TagmeAnalyticsDashboard })));
 
+const navigateInApp = (targetPath: string) => {
+  if (typeof window === 'undefined') return;
+  if (window.location.pathname !== targetPath) {
+    window.history.pushState({}, '', targetPath);
+  }
+  window.dispatchEvent(new CustomEvent('app:navigate', { detail: targetPath }));
+};
+
 const LogoMorphButton = ({ isMarag3atMode }: { isMarag3atMode: boolean }) => {
   const [hovered, setHovered] = useState(false);
   const morphTransition = { type: 'spring' as const, stiffness: 260, damping: 22, mass: 0.8 };
@@ -175,7 +183,7 @@ const LogoMorphButton = ({ isMarag3atMode }: { isMarag3atMode: boolean }) => {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onClick={() => {
-        window.location.href = isMarag3atMode ? '/' : '/marag3at';
+        navigateInApp(isMarag3atMode ? '/' : '/marag3at');
       }}
       title={isMarag3atMode ? 'الرجوع للداشبورد الرئيسية' : 'الدخول لصفحة المراجعات (/marag3at)'}
       className="w-14 h-14 rounded-[22px] bg-gradient-to-br from-primary to-indigo-700 flex items-center justify-center shadow-2xl shadow-primary/40 relative group shrink-0 cursor-pointer hover:scale-105 active:scale-95 transition-transform duration-300"
@@ -770,8 +778,17 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   const [activeToast, setActiveToast] = useState<{ item: any, stage: { gid: string, label: string }, uniqueKey: string } | null>(null);
   const [selectedForMerge, setSelectedForMerge] = useState<any[]>([]);
 
-  // ─── Direct Supabase Database for Tagme3at (tagme3at_26) ───────────────────
-  const [tagmeDbRows, setTagmeDbRows] = useState<any[]>([]);
+  // ─── Direct Supabase Database for Tagme3at (tagme3at_26 / marag3at_26) ───────
+  const [tagmeDbRows, setTagmeDbRows] = useState<any[]>(() => {
+    try {
+      const cached = localStorage.getItem(metaKey('tagme_db_cache_v1'));
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
   const [isTagmeDbLoading, setIsTagmeDbLoading] = useState(false);
   const lastTagmeUpdatedAtRef = useRef<string | null>(null);
 
@@ -822,6 +839,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           cancel: i.cancel === true,
           postponed: i.postponed === true,
           intro: i.intro === true,
+          introDate: i.intro_date || '',
           missingDetails: i.missing_details === true,
           thumbnailLink: i.thumbnail_link || '',
           time: i.time || '',
@@ -835,6 +853,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           if (prev.length === mapped.length && prev[0]?.uniqueKey === mapped[0]?.uniqueKey && prev[0]?.updatedAt === mapped[0]?.updatedAt) {
             return prev;
           }
+          try { localStorage.setItem(metaKey('tagme_db_cache_v1'), JSON.stringify(mapped)); } catch {}
           return mapped;
         });
       }
@@ -847,7 +866,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
   useEffect(() => {
     if (isTagme3at || isAnalyticsTagme) {
-      fetchTagmeDb();
+      fetchTagmeDb(tagmeDbRows.length > 0);
       // Realtime handles instant updates; only gentle 30-min fallback sync to protect Supabase Egress
       const intervalId = setInterval(() => {
         if (document.visibilityState === 'visible') {
@@ -888,6 +907,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               cancel: payload.new.cancel === true,
               postponed: payload.new.postponed === true,
               intro: payload.new.intro === true,
+              introDate: payload.new.intro_date || '',
               missingDetails: payload.new.missing_details === true,
               thumbnailLink: payload.new.thumbnail_link || '',
               time: payload.new.time || '',
@@ -919,6 +939,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               cancel: payload.new.cancel === true,
               postponed: payload.new.postponed === true,
               intro: payload.new.intro === true,
+              introDate: payload.new.intro_date || '',
               missingDetails: payload.new.missing_details === true,
               thumbnailLink: payload.new.thumbnail_link || '',
               time: payload.new.time || '',
@@ -965,6 +986,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       missing_details: 'missing_details',
       postponed: 'postponed',
       intro: 'intro',
+      introDate: 'intro_date',
+      intro_date: 'intro_date',
       uploaded: 'uploaded',
       thumbnailLink: 'thumbnail_link',
       youtubeLink: 'youtube_link',
@@ -1053,8 +1076,28 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     }
   };
 
-  // ─── Direct Supabase Database for Stage Sheets (stage_j4_26 -> stage_s3_26) ─────
-  const [stageDbRows, setStageDbRows] = useState<any[]>([]);
+  // ─── Direct Supabase Database for Stage Sheets (stage_j4_26 -> stage_s3_26, isolated per GID) ─────
+  const [stageDbByGid, setStageDbByGid] = useState<Record<string, any[]>>(() => {
+    try {
+      const cached = localStorage.getItem(metaKey('stage_db_cache_v1'));
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return {};
+  });
+  const stageDbRows = useMemo(() => stageDbByGid[activeGid] || [], [stageDbByGid, activeGid]);
+  const setStageDbRows = useCallback((updater: any[] | ((prev: any[]) => any[])) => {
+    setStageDbByGid(prevMap => {
+      const current = prevMap[activeGid] || [];
+      const nextList = typeof updater === 'function' ? updater(current) : updater;
+      if (nextList === current) return prevMap;
+      const nextMap = { ...prevMap, [activeGid]: nextList };
+      try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+      return nextMap;
+    });
+  }, [activeGid, metaKey]);
   const [isStageDbLoading, setIsStageDbLoading] = useState(false);
   const [stageUncompletedCounts, setStageUncompletedCounts] = useState<Record<string, number>>(() => {
     try {
@@ -1289,8 +1332,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     if (!tbl) return;
     if (!isSilent) setIsStageDbLoading(true);
     try {
-      // Smart Delta: If silent poll, check latest updated_at to avoid re-downloading entire table if unchanged
-      if (isSilent && lastStageUpdatedAtRef.current[gid]) {
+      // Smart Delta: If silent poll and we already have rows cached for this GID, check latest updated_at
+      if (isSilent && lastStageUpdatedAtRef.current[gid] && (stageDbByGid[gid] || []).length > 0) {
         const { data: check } = await supabase
           .from(tbl)
           .select('updated_at')
@@ -1336,7 +1379,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             updatedAt: i.updated_at
           };
         });
-        setStageDbRows(prev => {
+        setStageDbByGid(prevMap => {
+          const prev = prevMap[gid] || [];
           if (
             prev.length === mapped.length &&
             prev.every((p, idx) => {
@@ -1357,9 +1401,11 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               );
             })
           ) {
-            return prev;
+            return prevMap;
           }
-          return mapped;
+          const nextMap = { ...prevMap, [gid]: mapped };
+          try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+          return nextMap;
         });
       }
     } catch (e) {
@@ -1438,14 +1484,17 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             const pending = nonProblem.filter(r => !isAssignedEditor(r.editor)).length;
             return { gid, pending, inProgress, missing };
           }
-          if (gid === '1535230545') {
+          if (gid === '1535230545' || gid === 'marag3at_shortcut') {
+            const targetTable = gid === 'marag3at_shortcut' ? 'marag3at_26' : activeTagmeTable;
+            const isMrgTbl = targetTable === 'marag3at_26';
             const { data, error } = await supabase
-              .from(activeTagmeTable)
-              .select('done, cancel, missing_details, editor');
+              .from(targetTable)
+              .select(isMrgTbl ? 'done, cancel, missing_details, editor, postponed' : 'done, cancel, missing_details, editor');
             if (error || !data) return { gid, pending: 0, inProgress: 0, missing: 0 };
-            const active = data.filter(r => !r.done);
-            const missing = active.filter(r => r.missing_details === true || r.cancel === true).length;
-            const nonProblem = active.filter(r => r.missing_details !== true && r.cancel !== true);
+            const active = (data as any[]).filter(r => !r.done);
+            const isYellow = (r: any) => r.missing_details === true || r.cancel === true || (isMrgTbl && r.postponed === true);
+            const missing = active.filter(isYellow).length;
+            const nonProblem = active.filter(r => !isYellow(r));
             const inProgress = nonProblem.filter(r => isAssignedEditor(r.editor)).length;
             const pending = nonProblem.filter(r => !isAssignedEditor(r.editor)).length;
             return { gid, pending, inProgress, missing };
@@ -1520,31 +1569,32 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   useEffect(() => {
     if (tagmeDbRows.length > 0 || activeGid === '1535230545') {
       const active = tagmeDbRows.filter(r => r.done !== true);
-      const missingCount = active.filter(r => r.missingDetails === true || r.missing_details === true || r.cancel === true).length;
-      const nonProblem = active.filter(r => r.missingDetails !== true && r.missing_details !== true && r.cancel !== true);
+      const isYellow = (r: any) => r.missingDetails === true || r.missing_details === true || r.cancel === true || (isMarag3atMode && r.postponed === true);
+      const missingCount = active.filter(isYellow).length;
+      const nonProblem = active.filter(r => !isYellow(r));
       const inProgressCount = nonProblem.filter(r => isAssignedEditor(r.editor)).length;
       const pendingCount = nonProblem.filter(r => !isAssignedEditor(r.editor)).length;
 
       setStageUncompletedCounts(prev => {
         if (prev['1535230545'] === pendingCount) return prev;
         const next = { ...prev, ['1535230545']: pendingCount };
-        try { localStorage.setItem('stage_uncompleted_counts_cache_v1', JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
         return next;
       });
       setStageInProgressCounts(prev => {
         if (prev['1535230545'] === inProgressCount) return prev;
         const next = { ...prev, ['1535230545']: inProgressCount };
-        try { localStorage.setItem('stage_inprogress_counts_cache_v1', JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(metaKey('stage_inprogress_counts_cache_v1'), JSON.stringify(next)); } catch {}
         return next;
       });
       setStageMissingDetailsCounts(prev => {
         if (prev['1535230545'] === missingCount) return prev;
         const next = { ...prev, ['1535230545']: missingCount };
-        try { localStorage.setItem('stage_missing_counts_cache_v1', JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(metaKey('stage_missing_counts_cache_v1'), JSON.stringify(next)); } catch {}
         return next;
       });
     }
-  }, [tagmeDbRows, activeGid]);
+  }, [tagmeDbRows, activeGid, isMarag3atMode, metaKey]);
 
   // Bulletproof Auto-reconcile: Ensures ANY reel filmed in Shooting is guaranteed to exist in Ve table without ever overwriting VE data
   const reconcileShootingToVe = useCallback(async () => {
@@ -1617,7 +1667,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     if (isDemo) return;
     const gidsToLoad = isMarag3atMode
       ? ALL_BADGE_GIDS.filter(g => g !== '1939073164' && g !== '0')
-      : ALL_BADGE_GIDS;
+      : [...ALL_BADGE_GIDS, 'marag3at_shortcut'];
     fetchCountsForGids(gidsToLoad);
   }, [isDemo, isMarag3atMode, fetchCountsForGids, ALL_BADGE_GIDS]);
 
@@ -1656,6 +1706,9 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'reels_cuts_26' }, () => {
           scheduleBadgeRefresh('0');
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'marag3at_26' }, () => {
+          scheduleBadgeRefresh('marag3at_shortcut');
         });
     }
 
@@ -1706,7 +1759,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
   useEffect(() => {
     if (isStageTab) {
-      fetchStageDb(activeGid);
+      const hasCached = (stageDbByGid[activeGid] || []).length > 0;
+      fetchStageDb(activeGid, hasCached);
       // Realtime handles instant updates; gentle 30-min fallback sync to protect Supabase Egress
       const intervalId = setInterval(() => {
         if (document.visibilityState === 'visible') {
@@ -7282,6 +7336,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           <th className={`${isSimple ? 'px-3' : 'px-8'} py-4 text-center th-style text-purple-400 font-bold`} id="tour-priority-col">Priority</th>
           {isMarag3atMode && <th className={`${isSimple ? 'px-2.5' : 'px-6'} py-4 text-center th-style text-orange-400 font-bold`}>Postponed</th>}
           {isMarag3atMode && <th className={`${isSimple ? 'px-2.5' : 'px-6'} py-4 text-center th-style text-sky-400 font-bold`}>Intro</th>}
+          {isMarag3atMode && <th className={`${isSimple ? 'px-3' : 'px-4'} py-4 text-center th-style text-sky-300 font-bold whitespace-nowrap`}>تاريخ تصوير Intro</th>}
+          {isMarag3atMode && <th className={`${isSimple ? 'px-3' : 'px-4'} py-4 text-center th-style text-purple-400 font-bold`}>time</th>}
         </>
       );
     }
@@ -7728,6 +7784,21 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               }}
             />
           ))}
+          {!isMarag3atMode && (!profile || PERMISSIONS.canViewTab(profile.role, 'تجميعات', profile.allowed_tabs ?? [])) && (
+            <SidebarItem
+              icon={Layers}
+              label="مراجعات"
+              colorHex="#6366f1"
+              colorful={colorfulTabs}
+              lightMode={lightMode}
+              active={false}
+              badgeCount={stageUncompletedCounts['marag3at_shortcut']}
+              inProgressCount={stageInProgressCounts['marag3at_shortcut']}
+              missingDetailsCount={stageMissingDetailsCounts['marag3at_shortcut']}
+              showDoneGreenBadge={true}
+              onClick={() => navigateInApp('/marag3at')}
+            />
+          )}
 
           {/* Mode Selector (Segmented control between Operations, Reels, and Designers) */}
           {(() => {
@@ -7738,6 +7809,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                     <span className="text-[11px] font-black text-indigo-300 arabic-text">📚 قسم المراجعات المستقل</span>
                     <a
                       href="/"
+                      onClick={(e) => { e.preventDefault(); navigateInApp('/'); }}
                       className="text-[10px] font-bold text-white/80 hover:text-white bg-white/10 hover:bg-white/20 px-2 py-1 rounded-lg flex items-center gap-1 transition-all"
                     >
                       <span>الرئيسي</span>
@@ -7973,6 +8045,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             </div>
             <a
               href="/"
+              onClick={(e) => { e.preventDefault(); navigateInApp('/'); }}
               className="px-3.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
             >
               <span>العودة للنظام الرئيسي</span>
@@ -8205,117 +8278,151 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             const tabPct = tabTotal > 0 ? Math.round((tabDone / tabTotal) * 100) : 0;
 
             return (
-              <div className="w-full pt-3 border-t border-white/[0.06] space-y-2.5" dir="rtl">
-                {/* Compact Row 1: Tab % + Overall % + Today + YouTube Uploaded */}
-                <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5">
-                  <div className={`px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 ${
-                    tabPct === 100 && tabTotal > 0
-                      ? 'bg-emerald-500/15 border-emerald-400/40'
-                      : 'bg-white/[0.03] border-white/10'
-                  }`}>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-                        <span className="text-slate-300 arabic-text truncate">التاب ({isTagme3at ? 'مراجعات' : activeLabel})</span>
-                        <span className="font-mono font-black text-indigo-300">{tabDone}/{tabTotal} · {tabPct}%</span>
+              <div className="w-full pt-2" dir="rtl">
+                <div className="rounded-2xl bg-gradient-to-l from-indigo-950/35 via-[#0d1424]/85 to-[#0a101d]/90 border border-white/[0.08] p-3.5 shadow-[0_10px_30px_rgba(0,0,0,0.3)] space-y-3">
+                  {/* Row 1: 4 Sleek KPI Cards */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {/* 1. Active Tab Progress */}
+                    <div className={`px-3.5 py-2.5 rounded-xl border transition-all ${
+                      tabPct === 100 && tabTotal > 0
+                        ? 'bg-emerald-500/10 border-emerald-400/35 shadow-[0_0_16px_rgba(16,185,129,0.12)]'
+                        : 'bg-white/[0.03] border-white/[0.07] hover:border-indigo-400/30'
+                    }`}>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[11px] font-bold text-slate-300 arabic-text truncate">
+                          التاب ({isTagme3at ? 'مراجعات' : activeLabel})
+                        </span>
+                        <span className={`text-xs font-mono font-black ${tabPct === 100 && tabTotal > 0 ? 'text-emerald-300' : 'text-indigo-300'}`}>
+                          {tabPct}%
+                        </span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden mb-1.5">
                         <div
-                          className={`h-full rounded-full transition-all duration-500 ${tabPct === 100 && tabTotal > 0 ? 'bg-emerald-400' : 'bg-indigo-500'}`}
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            tabPct === 100 && tabTotal > 0
+                              ? 'bg-gradient-to-l from-emerald-400 to-teal-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]'
+                              : 'bg-gradient-to-l from-indigo-400 to-violet-500'
+                          }`}
                           style={{ width: `${Math.min(100, tabPct)}%` }}
                         />
                       </div>
+                      <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                        <span className="arabic-text">المكتمل</span>
+                        <span className="font-bold text-slate-300">{tabDone} / {tabTotal}</span>
+                      </div>
                     </div>
-                  </div>
 
-                  <div className={`px-3.5 py-2 rounded-xl border flex items-center justify-between gap-3 ${
-                    marag3atGlobalStats.overallPct === 100 && marag3atGlobalStats.overallTotal > 0
-                      ? 'bg-emerald-500/15 border-emerald-400/40'
-                      : 'bg-white/[0.03] border-white/10'
-                  }`}>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-                        <span className="text-slate-300 arabic-text">إجمالي المراجعات</span>
-                        <span className="font-mono font-black text-emerald-400">
-                          {marag3atGlobalStats.overallDone}/{marag3atGlobalStats.overallTotal} · {marag3atGlobalStats.overallPct}%
+                    {/* 2. Overall Marag3at Progress */}
+                    <div className={`px-3.5 py-2.5 rounded-xl border transition-all ${
+                      marag3atGlobalStats.overallPct === 100 && marag3atGlobalStats.overallTotal > 0
+                        ? 'bg-emerald-500/15 border-emerald-400/40 shadow-[0_0_18px_rgba(16,185,129,0.18)]'
+                        : 'bg-emerald-500/[0.04] border-emerald-500/20 hover:border-emerald-400/35'
+                    }`}>
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[11px] font-bold text-emerald-200 arabic-text">إجمالي المراجعات</span>
+                        <span className="text-xs font-mono font-black text-emerald-400">
+                          {marag3atGlobalStats.overallPct}%
                         </span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden mb-1.5">
                         <div
-                          className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                          className="h-full rounded-full bg-gradient-to-l from-emerald-400 to-teal-500 shadow-[0_0_8px_rgba(16,185,129,0.5)] transition-all duration-500"
                           style={{ width: `${Math.min(100, marag3atGlobalStats.overallPct)}%` }}
                         />
                       </div>
+                      <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                        <span className="arabic-text">الإنجاز الكلي</span>
+                        <span className="font-bold text-emerald-300">{marag3atGlobalStats.overallDone} / {marag3atGlobalStats.overallTotal}</span>
+                      </div>
+                    </div>
+
+                    {/* 3. Today's Output */}
+                    <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/[0.06] border border-amber-500/20 hover:border-amber-400/35 transition-all flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-amber-200 arabic-text">⚡ إنجاز اليوم</span>
+                        <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-[10px] font-bold text-amber-300 arabic-text">اليوم</span>
+                      </div>
+                      <div className="flex items-baseline justify-between mt-1.5">
+                        <span className="text-[10px] text-slate-400 arabic-text">تم تسليمها اليوم</span>
+                        <span className="text-lg font-black font-mono text-amber-300 leading-none">
+                          {marag3atGlobalStats.todayDone} <span className="text-[10px] font-bold text-amber-200/70 arabic-text">مراجعة</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* 4. YouTube Uploaded */}
+                    <div className="px-3.5 py-2.5 rounded-xl bg-rose-500/[0.06] border border-rose-500/20 hover:border-rose-400/35 transition-all">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[11px] font-bold text-rose-200 arabic-text">▶️ المرفوع يوتيوب</span>
+                        <span className="text-xs font-mono font-black text-rose-300">
+                          {marag3atGlobalStats.uploadedPct}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden mb-1.5">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-l from-rose-400 to-pink-500 shadow-[0_0_8px_rgba(244,63,94,0.45)] transition-all duration-500"
+                          style={{ width: `${Math.min(100, marag3atGlobalStats.uploadedPct)}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                        <span className="arabic-text">مرفوع / جاهز</span>
+                        <span className="font-bold text-rose-300">{marag3atGlobalStats.uploadedCount} / {marag3atGlobalStats.uploadedBase}</span>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="px-3.5 py-2 rounded-xl bg-amber-500/[0.07] border border-amber-500/25 flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-amber-200 arabic-text">⚡ إنجاز اليوم</span>
-                    <span className="text-sm font-black font-mono text-amber-300">
-                      {marag3atGlobalStats.todayDone} <span className="text-[10px] text-slate-400 arabic-text">مراجعة</span>
-                    </span>
-                  </div>
-
-                  <div className="px-3.5 py-2 rounded-xl bg-rose-500/[0.07] border border-rose-500/25">
-                    <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-                      <span className="text-rose-200 arabic-text">▶️ المرفوع يوتيوب</span>
-                      <span className="font-mono font-black text-rose-300">
-                        {marag3atGlobalStats.uploadedCount}/{marag3atGlobalStats.uploadedBase} · {marag3atGlobalStats.uploadedPct}%
+                  {/* Row 2: 9-Stages Clean Grid (No Scrollbar) */}
+                  {marag3atGlobalStats.stagesMini.length > 0 && (
+                    <div className="pt-2.5 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center gap-2">
+                      <span className="text-[10px] font-black text-indigo-300/90 arabic-text shrink-0 pl-1">
+                        نسب المراحل:
                       </span>
+                      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5 flex-1">
+                        {marag3atGlobalStats.stagesMini.map((st) => {
+                          const isAct = activeGid === st.gid;
+                          const isFull = st.total > 0 && st.pct === 100;
+                          return (
+                            <button
+                              key={st.gid}
+                              type="button"
+                              onClick={() => {
+                                setActiveGid(st.gid);
+                                setActiveLabel(st.label);
+                                setStatusFilter('All');
+                                setColFilters({});
+                              }}
+                              className={`px-2 py-1.5 rounded-xl border transition-all cursor-pointer group ${
+                                isAct
+                                  ? 'bg-indigo-500/25 border-indigo-400/70 shadow-[0_0_12px_rgba(99,102,241,0.28)]'
+                                  : isFull
+                                  ? 'bg-emerald-500/15 border-emerald-400/45 shadow-[0_0_10px_rgba(16,185,129,0.16)] hover:bg-emerald-500/25'
+                                  : 'bg-white/[0.025] border-white/[0.08] hover:bg-white/[0.07] hover:border-white/20'
+                              }`}
+                              title={`${st.label}: ${st.done}/${st.total} (${st.pct}%)`}
+                            >
+                              <div className="flex items-center justify-between text-[10px] font-black font-mono leading-none mb-1.5">
+                                <span className={isAct ? 'text-indigo-200' : 'text-white'}>{st.short}</span>
+                                <span className={isFull ? 'text-emerald-400' : st.total > 0 ? 'text-cyan-300' : 'text-slate-500'}>
+                                  {st.pct}%
+                                </span>
+                              </div>
+                              <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-500 ${
+                                    isFull
+                                      ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]'
+                                      : 'bg-gradient-to-l from-cyan-400 to-indigo-400'
+                                  }`}
+                                  style={{ width: `${Math.min(100, st.pct)}%` }}
+                                />
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-rose-500 transition-all duration-500"
-                        style={{ width: `${Math.min(100, marag3atGlobalStats.uploadedPct)}%` }}
-                      />
-                    </div>
-                  </div>
+                  )}
                 </div>
-
-                {/* Compact Row 2: 9-Stages Mini Bar */}
-                {marag3atGlobalStats.stagesMini.length > 0 && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-                    <span className="text-[10px] font-black text-indigo-300 arabic-text pl-1 shrink-0">نسب المراحل:</span>
-                    <div className="grid grid-cols-9 gap-1.5 flex-1 min-w-[620px]">
-                      {marag3atGlobalStats.stagesMini.map((st) => {
-                        const isAct = activeGid === st.gid;
-                        const isFull = st.total > 0 && st.pct === 100;
-                        return (
-                          <button
-                            key={st.gid}
-                            type="button"
-                            onClick={() => {
-                              setActiveGid(st.gid);
-                              setActiveLabel(st.label);
-                              setStatusFilter('All');
-                              setColFilters({});
-                            }}
-                            className={`px-2 py-1 rounded-lg border transition-all cursor-pointer ${
-                              isAct
-                                ? 'bg-indigo-600/30 border-indigo-400 shadow-sm'
-                                : isFull
-                                ? 'bg-emerald-500/15 border-emerald-500/35 hover:bg-emerald-500/25'
-                                : 'bg-white/[0.03] border-white/10 hover:bg-white/[0.08]'
-                            }`}
-                            title={`${st.label}: ${st.done}/${st.total} (${st.pct}%)`}
-                          >
-                            <div className="flex items-center justify-between text-[10px] font-black font-mono">
-                              <span className="text-white">{st.short}</span>
-                              <span className={isFull ? 'text-emerald-400' : st.total > 0 ? 'text-cyan-300' : 'text-slate-500'}>
-                                {st.pct}%
-                              </span>
-                            </div>
-                            <div className="h-1 w-full rounded-full bg-white/10 overflow-hidden mt-0.5">
-                              <div
-                                className={`h-full rounded-full transition-all duration-500 ${isFull ? 'bg-emerald-400' : 'bg-cyan-400'}`}
-                                style={{ width: `${Math.min(100, st.pct)}%` }}
-                              />
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
               </div>
             );
           })()}
@@ -10749,7 +10856,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                           const candidates = [key, item.uniqueKey, item.id, item.name].filter(Boolean).map(c => String(c).trim().toLowerCase().replace(/^tgm-/, ''));
                           return candidates.some(c => c === ck || c.includes(ck) || ck.includes(c));
                         }) || (item.editor && item.editor.toLowerCase() === profile?.name?.toLowerCase());
-                        return <TagmeRow key={idx} showPostpone={isMarag3atMode} onTogglePostpone={(k: string, v: boolean) => updateTagme3atDbField(k, 'postponed', v)} onToggleIntro={(k: string, v: boolean) => updateTagme3atDbField(k, 'intro', v)} item={item} index={idx} isSimple={tagmeViewMode === 'SIMPLE'} onUpdateEditor={handleUpdateEditor} editorsList={editorsList} onUpdateEditorNotes={handleUpdateEditorNotes} onUpdateMarketingNotes={handleUpdateMarketingNotes} opSheetsList={opSheetsList} branchesList={branchesList} onUpdateOpSheet={handleUpdateOpSheet} onUpdateBranch={handleUpdateBranch} onUpdateDate={handleUpdateDate} isGlowing={isGlowing} liveData={liveData} canRaisePriority={canRaisePriority || isItemPri} priorityLimit={tabLimit} onStatusChange={handleStatusChange} isSubscribed={isSubscribed} onToggleSubscribe={() => toggleSubscribe(item.uniqueKey || key)} priorityOverride={isItemPri} statusOverride={taskStatuses[key] || taskStatuses[item.uniqueKey] || taskStatuses[item.id] || (item.done !== undefined || item.cancel !== undefined || item.missingDetails !== undefined || item.missing_details !== undefined ? { done: item.done === true, cancel: item.cancel === true || item.missingDetails === true || item.missing_details === true, missingDetails: item.missingDetails === true || item.missing_details === true || item.cancel === true } : undefined)} onUpdateThumbnailLink={handleUpdateThumbnailLink} onUpdateTime={handleUpdateTime} onUpdateYoutubeLink={handleUpdateYoutubeLink} onUpdateUploaded={handleUpdateUploaded} onShowPriorityLimitModal={(limit: number) => setPriorityLimitModal({ isOpen: true, limit })} />;
+                        return <TagmeRow key={idx} showPostpone={isMarag3atMode} onTogglePostpone={(k: string, v: boolean) => updateTagme3atDbField(k, 'postponed', v)} onToggleIntro={(k: string, v: boolean) => updateTagme3atDbField(k, 'intro', v)} onUpdateIntroDate={(k: string, v: string) => updateTagme3atDbField(k, 'introDate', v)} item={item} index={idx} isSimple={tagmeViewMode === 'SIMPLE'} onUpdateEditor={handleUpdateEditor} editorsList={editorsList} onUpdateEditorNotes={handleUpdateEditorNotes} onUpdateMarketingNotes={handleUpdateMarketingNotes} opSheetsList={opSheetsList} branchesList={branchesList} onUpdateOpSheet={handleUpdateOpSheet} onUpdateBranch={handleUpdateBranch} onUpdateDate={handleUpdateDate} isGlowing={isGlowing} liveData={liveData} canRaisePriority={canRaisePriority || isItemPri} priorityLimit={tabLimit} onStatusChange={handleStatusChange} isSubscribed={isSubscribed} onToggleSubscribe={() => toggleSubscribe(item.uniqueKey || key)} priorityOverride={isItemPri} statusOverride={taskStatuses[key] || taskStatuses[item.uniqueKey] || taskStatuses[item.id] || (item.done !== undefined || item.cancel !== undefined || item.missingDetails !== undefined || item.missing_details !== undefined ? { done: item.done === true, cancel: item.cancel === true || item.missingDetails === true || item.missing_details === true, missingDetails: item.missingDetails === true || item.missing_details === true || item.cancel === true } : undefined)} onUpdateThumbnailLink={handleUpdateThumbnailLink} onUpdateTime={handleUpdateTime} onUpdateYoutubeLink={handleUpdateYoutubeLink} onUpdateUploaded={handleUpdateUploaded} onShowPriorityLimitModal={(limit: number) => setPriorityLimitModal({ isOpen: true, limit })} />;
                       }
                       if (activeGid === '0') {
                         const isSubscribed = Boolean(
@@ -11273,13 +11380,25 @@ function Demo2SheetAnalyticsPage() {
 
 // ─── Auth Gate ─────────────────────────────────────────────────────────────────
 function AppWithAuth({ isDemoMode = false }: { isDemoMode?: boolean }) {
+  const [pathname, setPathname] = useState(() => (typeof window !== 'undefined' ? window.location.pathname : '/'));
+
+  useEffect(() => {
+    const syncPath = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', syncPath);
+    window.addEventListener('app:navigate', syncPath);
+    return () => {
+      window.removeEventListener('popstate', syncPath);
+      window.removeEventListener('app:navigate', syncPath);
+    };
+  }, []);
+
   const isDemo2 = typeof window !== 'undefined' && (
-    window.location.pathname.toLowerCase().includes('demo-2') ||
+    pathname.toLowerCase().includes('demo-2') ||
     window.location.search.toLowerCase().includes('demo-2')
   );
   if (isDemo2) return <Demo2SheetAnalyticsPage />;
 
-  const isDemo = isDemoMode || (typeof window !== 'undefined' && (window.location.search.includes('demo=true') || window.location.pathname.includes('demo')));
+  const isDemo = isDemoMode || (typeof window !== 'undefined' && (window.location.search.includes('demo=true') || pathname.includes('demo')));
   const { user, profile, loading } = useAuth();
 
   if (loading && !profile) {
@@ -11296,14 +11415,14 @@ function AppWithAuth({ isDemoMode = false }: { isDemoMode?: boolean }) {
   if (!user && !profile && !isDemo) return <LoginPage />;
 
   const isMarag3at = typeof window !== 'undefined' && (
-    window.location.pathname.toLowerCase().includes('marag3at') ||
+    pathname.toLowerCase().includes('marag3at') ||
     window.location.search.toLowerCase().includes('marag3at')
   );
   if (isMarag3at) {
-    return <App isDemoMode={isDemo} isMarag3atMode={true} />;
+    return <App key="marag3at" isDemoMode={isDemo} isMarag3atMode={true} />;
   }
 
-  return <App isDemoMode={isDemo} />;
+  return <App key="main" isDemoMode={isDemo} />;
 }
 
 // ─── Splash Screen ─────────────────────────────────────────────────────────────

@@ -142,6 +142,73 @@ import { ShootingRow } from './components/rows/ShootingRow';
 import { CutsRow } from './components/rows/CutsRow';
 const TagmeAnalyticsDashboard = React.lazy(() => import('./components/TagmeAnalyticsDashboard').then(m => ({ default: m.TagmeAnalyticsDashboard })));
 
+const LogoMorphButton = ({ isMarag3atMode }: { isMarag3atMode: boolean }) => {
+  const [hovered, setHovered] = useState(false);
+  const morphTransition = { type: 'spring' as const, stiffness: 260, damping: 22, mass: 0.8 };
+
+  const shapes = [
+    {
+      // Top-Left square -> Left vertical stem of lowercase m
+      square: 'M 3 3 C 3 3 10 3 10 3 C 10 3 10 12 10 12 C 10 12 3 12 3 12 C 3 12 3 3 3 3 Z',
+      m: 'M 4 8.5 C 4 8.5 4 8.5 4 8.5 C 4 8.5 4 18.5 4 18.5 C 4 18.5 4 18.5 4 18.5 C 4 18.5 4 8.5 4 8.5 Z',
+    },
+    {
+      // Bottom-Left square -> First arch + middle stem of lowercase m
+      square: 'M 3 16 C 3 16 10 16 10 16 C 10 16 10 21 10 21 C 10 21 3 21 3 21 C 3 21 3 16 3 16 Z',
+      m: 'M 4 12.2 C 4 7.8 12 7.8 12 12.2 C 12 12.2 12 18.5 12 18.5 C 12 18.5 12 12.2 12 12.2 C 12 7.8 4 7.8 4 12.2 Z',
+    },
+    {
+      // Top-Right square -> Second arch of lowercase m
+      square: 'M 14 3 C 14 3 21 3 21 3 C 21 3 21 8 21 8 C 21 8 14 8 14 8 C 14 8 14 3 14 3 Z',
+      m: 'M 12 12.2 C 12 7.8 20 7.8 20 12.2 C 20 12.2 20 12.2 20 12.2 C 20 7.8 12 7.8 12 12.2 C 12 12.2 12 12.2 12 12.2 Z',
+    },
+    {
+      // Bottom-Right square -> Right vertical stem of lowercase m
+      square: 'M 14 12 C 14 12 21 12 21 12 C 21 12 21 21 21 21 C 21 21 14 21 14 21 C 14 21 14 12 14 12 Z',
+      m: 'M 20 12.2 C 20 12.2 20 12.2 20 12.2 C 20 12.2 20 18.5 20 18.5 C 20 18.5 20 18.5 20 18.5 C 20 18.5 20 12.2 20 12.2 Z',
+    },
+  ];
+
+  return (
+    <button
+      type="button"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onClick={() => {
+        window.location.href = isMarag3atMode ? '/' : '/marag3at';
+      }}
+      title={isMarag3atMode ? 'الرجوع للداشبورد الرئيسية' : 'الدخول لصفحة المراجعات (/marag3at)'}
+      className="w-14 h-14 rounded-[22px] bg-gradient-to-br from-primary to-indigo-700 flex items-center justify-center shadow-2xl shadow-primary/40 relative group shrink-0 cursor-pointer hover:scale-105 active:scale-95 transition-transform duration-300"
+    >
+      <motion.svg
+        viewBox="0 0 24 24"
+        width="28"
+        height="28"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="text-white"
+        initial={false}
+        animate={{ rotate: hovered ? 3 : 0 }}
+        transition={morphTransition}
+      >
+        {shapes.map((s, idx) => (
+          <motion.path
+            key={idx}
+            initial={false}
+            animate={{
+              d: hovered ? s.m : s.square,
+              strokeWidth: hovered ? 2.5 : 2.1,
+            }}
+            transition={morphTransition}
+          />
+        ))}
+      </motion.svg>
+    </button>
+  );
+};
+
 // ─── App ──────────────────────────────────────────────────────────────────────
 export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode?: boolean; isMarag3atMode?: boolean } = {}) {
   const isDemo = isDemoMode || (typeof window !== 'undefined' && (window.location.search.includes('demo=true') || window.location.pathname.includes('demo')));
@@ -506,6 +573,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   const [teacherFilter, setTeacherFilter] = useState('All');
   const [yearFilter, setYearFilter] = useState('All');
   const [termFilter, setTermFilter] = useState('All');
+  const [opReOnly, setOpReOnly] = useState(isMarag3atMode);
   const [activeAcademicTerm, setActiveAcademicTerm] = useState<'T1' | 'T2'>(() => {
     return (localStorage.getItem('active_academic_term') as 'T1' | 'T2') || 'T1';
   });
@@ -780,11 +848,12 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   useEffect(() => {
     if (isTagme3at || isAnalyticsTagme) {
       fetchTagmeDb();
+      // Realtime handles instant updates; only gentle 30-min fallback sync to protect Supabase Egress
       const intervalId = setInterval(() => {
         if (document.visibilityState === 'visible') {
-          fetchTagmeDb(true); // gentle 5-minute safety sync (Realtime handles instant updates)
+          fetchTagmeDb(true);
         }
-      }, 5 * 60 * 1000);
+      }, 30 * 60 * 1000);
       return () => clearInterval(intervalId);
     }
   }, [activeGid, isTagme3at, isAnalyticsTagme]);
@@ -1078,6 +1147,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       }
     };
 
+    if (isMarag3atMode) return;
     fetchTodayCalendar();
 
     const channel = supabase
@@ -1092,15 +1162,17 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       .subscribe();
 
     const rolloverTimer = setInterval(() => {
-      fetchTodayCalendar();
-    }, 10 * 60 * 1000); // 10-minute rollover check
+      if (document.visibilityState === 'visible') {
+        fetchTodayCalendar();
+      }
+    }, 30 * 60 * 1000); // 30-minute rollover check
 
     return () => {
       isCancelled = true;
       supabase.removeChannel(channel);
       clearInterval(rolloverTimer);
     };
-  }, []);
+  }, [isMarag3atMode]);
 
   const stageTable = activeStageTableMap[activeGid];
   const isStageTab = !!stageTable;
@@ -1540,51 +1612,60 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     '1640460225', '595027661', '286303232'
   ], []);
 
-  // 1. Initial startup sync: pull counts for all tabs ONCE on startup + reconcile filmed reels
+  // 1. Initial startup sync: pull counts for active mode tabs ONCE on startup (no full-table reconcile on every load)
   useEffect(() => {
     if (isDemo) return;
-    fetchCountsForGids(ALL_BADGE_GIDS);
-    reconcileShootingToVe();
-  }, [isDemo, fetchCountsForGids, ALL_BADGE_GIDS, reconcileShootingToVe]);
+    const gidsToLoad = isMarag3atMode
+      ? ALL_BADGE_GIDS.filter(g => g !== '1939073164' && g !== '0')
+      : ALL_BADGE_GIDS;
+    fetchCountsForGids(gidsToLoad);
+  }, [isDemo, isMarag3atMode, fetchCountsForGids, ALL_BADGE_GIDS]);
 
   // 2. On-demand: when user clicks/switches to any specific stage tab, ONLY refresh that single stage
   useEffect(() => {
     if (isDemo || !activeGid || !STAGE_WITH_BADGE_MAP[activeGid]) return;
     fetchCountsForGids([activeGid]);
-    if (activeGid === '1436746012' || activeGid === '1939073164') {
-      const t = setTimeout(() => {
-        reconcileShootingToVe();
-      }, 2000);
-      return () => clearTimeout(t);
-    }
-  }, [activeGid, isDemo, fetchCountsForGids, reconcileShootingToVe]);
+  }, [activeGid, isDemo, fetchCountsForGids]);
 
-  // 3. Dedicated Realtime subscription for the 3 Core Tabs (reels_ve_26, reels_cuts_26, tagme3at_26) + reels_shooting_26
+  // 3. Dedicated Realtime subscription for Core Tabs (debounced to prevent Egress spikes across connected users)
   useEffect(() => {
     if (isDemo) return;
 
-    const coreChannel = supabase
-      .channel(`core_badges_realtime_${Date.now()}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'reels_shooting_26' }, (payload: any) => {
-        if (payload.new && (payload.new.filmed === true || payload.new.filmed === 'TRUE')) {
-          reconcileShootingToVe();
-        }
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'reels_ve_26' }, () => {
-        fetchCountsForGids(['1939073164']);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'reels_cuts_26' }, () => {
-        fetchCountsForGids(['0']);
-      })
+    const pendingGids = new Set<string>();
+    let debounceTimer: any = null;
+    const scheduleBadgeRefresh = (gid: string) => {
+      pendingGids.add(gid);
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        const gids = Array.from(pendingGids);
+        pendingGids.clear();
+        if (gids.length > 0) fetchCountsForGids(gids);
+      }, 3000);
+    };
+
+    const channelBuilder = supabase
+      .channel(`core_badges_realtime_${isMarag3atMode ? 'mrg' : 'main'}_${Date.now()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: activeTagmeTable }, () => {
-        fetchCountsForGids(['1535230545']);
-      })
-      .subscribe();
+        scheduleBadgeRefresh('1535230545');
+      });
+
+    if (!isMarag3atMode) {
+      channelBuilder
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'reels_ve_26' }, () => {
+          scheduleBadgeRefresh('1939073164');
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'reels_cuts_26' }, () => {
+          scheduleBadgeRefresh('0');
+        });
+    }
+
+    const coreChannel = channelBuilder.subscribe();
 
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(coreChannel);
     };
-  }, [isDemo, fetchCountsForGids, reconcileShootingToVe]);
+  }, [isDemo, isMarag3atMode, activeTagmeTable, fetchCountsForGids]);
 
   // Reward celebration toast when all tasks in CUTS, Ve, or تجميعات are completed (transitions >0 down to 0)
   const prevStageCountsRef = useRef<Record<string, number>>({});
@@ -1626,11 +1707,12 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   useEffect(() => {
     if (isStageTab) {
       fetchStageDb(activeGid);
+      // Realtime handles instant updates; gentle 30-min fallback sync to protect Supabase Egress
       const intervalId = setInterval(() => {
         if (document.visibilityState === 'visible') {
-          fetchStageDb(activeGid, true); // gentle 5-minute safety sync (Realtime handles instant updates)
+          fetchStageDb(activeGid, true);
         }
-      }, 5 * 60 * 1000);
+      }, 30 * 60 * 1000);
       return () => clearInterval(intervalId);
     }
   }, [activeGid, isStageTab]);
@@ -1995,25 +2077,18 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     if (isReelsTableTab) {
       const hasCached = (reelsDbByGid[activeGid] || []).length > 0;
       fetchReelsDb(activeGid, hasCached);
+      // Realtime handles instant updates; gentle 30-min fallback sync to protect Supabase Egress
       const intervalId = setInterval(() => {
         if (document.visibilityState === 'visible') {
-          fetchReelsDb(activeGid, true); // gentle 5-minute safety sync (Realtime handles instant updates)
+          fetchReelsDb(activeGid, true);
         }
-      }, 5 * 60 * 1000);
+      }, 30 * 60 * 1000);
       return () => clearInterval(intervalId);
     }
   }, [activeGid, isReelsTableTab]);
 
-  // Background pre-fetch for Reels tabs (Shooting, VE, Cuts) after app mount for instant transitions
-  useEffect(() => {
-    if (isDemo) return;
-    const prefetchTimer = setTimeout(() => {
-      ['1939073164', '0', '1436746012'].forEach(gid => {
-        fetchReelsDb(gid, true);
-      });
-    }, 100);
-    return () => clearTimeout(prefetchTimer);
-  }, [isDemo]);
+  // Eager background prefetch of all 3 Reels tables removed to save ~1.3 MB Supabase Egress per page load.
+  // Each Reels tab now loads on-demand when opened and stays live via Realtime.
 
   // Realtime subscription on active reels table
   useEffect(() => {
@@ -2363,7 +2438,15 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   const combinedData = useMemo(() => {
     const currentLocal = localEntries[activeGid] || [];
     let baseList = [];
-    if (isOperations) baseList = [...currentLocal, ...liveData];
+    if (isOperations) {
+      const allOps = [...currentLocal, ...liveData];
+      baseList = (isMarag3atMode && opReOnly)
+        ? allOps.filter((item: any) => {
+            const raw = String(item.filingName || item.name || '').trim().toUpperCase();
+            return raw.startsWith('RE');
+          })
+        : allOps;
+    }
     else if (isTagme3at || isAnalyticsTagme) {
       baseList = isMarag3atMode
         ? tagmeDbRows
@@ -2449,7 +2532,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
       return updated;
     });
-  }, [liveData, youtubeItems, tagmeTransfers, localEntries, activeGid, isOperations, isTagme3at, isStageTab, isReelsTableTab, stageDbRows, tagmeDbRows, reelsDbRows, isDemo, assignedEditors, editorNotes, marketingNotes, assignedOpSheets, assignedBranches, assignedDates, assignedWeeks, assignedBunnyLinks, assignedThumbnailLinks, assignedTimes, assignedYoutubeLinks, uploadedStatuses]);
+  }, [liveData, youtubeItems, tagmeTransfers, localEntries, activeGid, isOperations, isMarag3atMode, opReOnly, isTagme3at, isStageTab, isReelsTableTab, stageDbRows, tagmeDbRows, reelsDbRows, isDemo, assignedEditors, editorNotes, marketingNotes, assignedOpSheets, assignedBranches, assignedDates, assignedWeeks, assignedBunnyLinks, assignedThumbnailLinks, assignedTimes, assignedYoutubeLinks, uploadedStatuses]);
 
   // Keep top horizontal scrollbar's inner track width dynamically matched to the table
   useEffect(() => {
@@ -7537,16 +7620,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       <aside className={`${isSidebarCollapsed ? 'w-0 p-0 border-r-0 overflow-hidden opacity-0 pointer-events-none' : 'w-80 border-r border-white/5 p-8 opacity-100'} flex flex-col gap-12 glass-panel shrink-0 z-20 sticky top-0 h-screen transition-all duration-300`}>
         <div className="flex items-center justify-between gap-2 px-2">
           <div className="flex items-center gap-4 min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                window.location.href = isMarag3atMode ? '/' : '/marag3at';
-              }}
-              title={isMarag3atMode ? 'الرجوع للداشبورد الرئيسية' : 'الدخول لصفحة المراجعات (/marag3at)'}
-              className="w-14 h-14 rounded-[22px] bg-gradient-to-br from-primary to-indigo-700 flex items-center justify-center shadow-2xl shadow-primary/40 relative group shrink-0 cursor-pointer hover:scale-105 active:scale-95 transition-transform"
-            >
-              <LayoutDashboard className="text-white group-hover:rotate-12 transition-transform duration-500" size={28} />
-            </button>
+            <LogoMorphButton isMarag3atMode={isMarag3atMode} />
             <div className="min-w-0">
               <h1 className="font-black text-lg tracking-tight leading-tight">Marketing <span className="text-primary">&</span></h1>
               <h1 className="font-black text-lg tracking-tight leading-tight">Video Editors</h1>
@@ -9312,6 +9386,21 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                       placeholder="Terms"
                     />
                   </div>
+                  {isMarag3atMode && (
+                    <button
+                      type="button"
+                      onClick={() => setOpReOnly(prev => !prev)}
+                      className={`px-3.5 py-2 rounded-xl text-[11px] font-black transition-all cursor-pointer flex items-center gap-1.5 border ${
+                        opReOnly
+                          ? 'bg-violet-500/20 text-violet-200 border-violet-400/50 shadow-[0_0_12px_rgba(139,92,246,0.3)]'
+                          : 'bg-white/5 text-muted border-white/10 hover:text-white'
+                      }`}
+                      title={opReOnly ? 'إظهار كل المهام (إلغاء فلتر RE فقط)' : 'تفعيل فلتر RE فقط للمراجعات'}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${opReOnly ? 'bg-violet-400 animate-pulse' : 'bg-white/30'}`} />
+                      <span>RE فقط</span>
+                    </button>
+                  )}
                 </>
               )}
               {isTagme3at && (
@@ -10455,7 +10544,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                                 </div>
                                 <span className="font-bold arabic-text text-lg block truncate">{teacher}</span>
                                 <span className="text-[10px] text-muted uppercase tracking-widest mt-2 block opacity-50 group-hover:opacity-100">
-                                  {liveData.filter((i: any) => i.teacher === teacher).length} Records
+                                  {combinedData.filter((i: any) => i.teacher === teacher).length} Records
                                 </span>
                               </motion.button>
                             ))}
@@ -10504,7 +10593,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                               </div>
                               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                                 {Object.entries(yearLabels).map(([yearKey, label]) => {
-                                  const count = liveData.filter((i: any) => i.teacher === teacherFilter && i.year === yearKey && i.term === 'T1').length;
+                                  const count = combinedData.filter((i: any) => i.teacher === teacherFilter && i.year === yearKey && i.term === 'T1').length;
                                   const isTermDisabled = activeAcademicTerm !== 'T1';
 
                                   return (
@@ -10567,7 +10656,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                               </div>
                               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                                 {Object.entries(yearLabels).map(([yearKey, label]) => {
-                                  const count = liveData.filter((i: any) => i.teacher === teacherFilter && i.year === yearKey && i.term === 'T2').length;
+                                  const count = combinedData.filter((i: any) => i.teacher === teacherFilter && i.year === yearKey && i.term === 'T2').length;
                                   const isTermDisabled = activeAcademicTerm !== 'T2';
 
                                   return (

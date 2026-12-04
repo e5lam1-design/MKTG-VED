@@ -46,6 +46,23 @@ function localDocExtractPlugin() {
   return {
     name: 'local-doc-extract',
     configureServer(server: any) {
+      server.middlewares.use('/api/sync-op27', async (req: any, res: any) => {
+        try {
+          const qs = req.url && req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+          const upstream = await fetch(`https://mktg-ved.vercel.app/api/sync-op27${qs}`, {
+            method: req.method || 'GET',
+          });
+          const body = await upstream.text();
+          res.statusCode = upstream.status;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(body);
+        } catch (err: any) {
+          res.statusCode = 502;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ success: false, error: err?.message || 'Proxy error' }));
+        }
+      });
+
       server.middlewares.use('/api/duration', async (req: any, res: any, next: any) => {
         try {
           const reqUrl = new URL(req.url || '', 'http://localhost');

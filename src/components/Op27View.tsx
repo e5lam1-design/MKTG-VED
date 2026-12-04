@@ -338,9 +338,10 @@ export const Op27View: React.FC<Op27ViewProps> = ({
     try { return localStorage.getItem('op27_filter_bypass') === 'true'; } catch { return false; }
   });
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const selectedTasksStorageKey = isMarag3atMode ? 'mrg_op27_selected_tasks' : 'op27_selected_tasks';
   const [selectedTasks, setSelectedTasks] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem('op27_selected_tasks');
+      const saved = localStorage.getItem(selectedTasksStorageKey);
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
@@ -377,8 +378,8 @@ export const Op27View: React.FC<Op27ViewProps> = ({
   }, [bypassTeacherSelection]);
 
   useEffect(() => {
-    try { localStorage.setItem('op27_selected_tasks', JSON.stringify(selectedTasks)); } catch {}
-  }, [selectedTasks]);
+    try { localStorage.setItem(selectedTasksStorageKey, JSON.stringify(selectedTasks)); } catch {}
+  }, [selectedTasks, selectedTasksStorageKey]);
   const [showStats, setShowStats] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('op27_show_stats');
@@ -440,16 +441,25 @@ export const Op27View: React.FC<Op27ViewProps> = ({
     }
   };
 
+  // In Marag3at mode (/marag3at), only pick OP 26/27 tasks whose filing/full name starts with "RE"
+  const modeTasks = useMemo(() => {
+    if (!isMarag3atMode) return tasks;
+    return tasks.filter(t => {
+      const rawName = String(t.filingName || t.fullName || t.name || '').trim().toUpperCase();
+      return rawName.startsWith('RE');
+    });
+  }, [tasks, isMarag3atMode]);
+
   // Extract unique stages, teachers, subjects for filters
   const stagesList = useMemo(() => {
     const set = new Set<string>();
-    tasks.forEach(t => { if (t.stage) set.add(t.stage); });
+    modeTasks.forEach(t => { if (t.stage) set.add(t.stage); });
     return Array.from(set).sort();
-  }, [tasks]);
+  }, [modeTasks]);
 
   const teachersWithCounts = useMemo(() => {
     const countsMap = new Map<string, { count: number; code?: string; subject?: string }>();
-    tasks.forEach(t => {
+    modeTasks.forEach(t => {
       if (t.teacher && t.teacher !== '---') {
         const existing = countsMap.get(t.teacher) || { count: 0, code: t.teacherCode, subject: t.subject };
         existing.count += 1;
@@ -459,7 +469,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
     return Array.from(countsMap.entries())
       .map(([teacher, info]) => ({ teacher, count: info.count, code: info.code, subject: info.subject }))
       .sort((a, b) => a.teacher.localeCompare(b.teacher, 'ar'));
-  }, [tasks]);
+  }, [modeTasks]);
 
   const teachersList = useMemo(() => {
     return teachersWithCounts.map(t => t.teacher);
@@ -467,13 +477,13 @@ export const Op27View: React.FC<Op27ViewProps> = ({
 
   const subjectsList = useMemo(() => {
     const set = new Set<string>();
-    tasks.forEach(t => { if (t.subject) set.add(t.subject); });
+    modeTasks.forEach(t => { if (t.subject) set.add(t.subject); });
     return Array.from(set).sort();
-  }, [tasks]);
+  }, [modeTasks]);
 
   // Tasks matching current context filters (teacher, stage, subject, search, status) BEFORE bunny filter:
   const baseContextTasks = useMemo(() => {
-    return tasks.filter(t => {
+    return modeTasks.filter(t => {
       // Search
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -501,7 +511,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
 
       return true;
     });
-  }, [tasks, searchQuery, stageFilter, teacherFilter, subjectFilter, statusFilter]);
+  }, [modeTasks, searchQuery, stageFilter, teacherFilter, subjectFilter, statusFilter]);
 
   // Bunny Link counts based on active context (selected teacher / stage / search / etc.):
   const bunnyCounts = useMemo(() => {
@@ -520,13 +530,13 @@ export const Op27View: React.FC<Op27ViewProps> = ({
 
   // Status counts
   const counts = useMemo(() => {
-    let all = tasks.length;
+    let all = modeTasks.length;
     let pending = 0;
     let inProgress = 0;
     let completed = 0;
     let cancelled = 0;
 
-    tasks.forEach(t => {
+    modeTasks.forEach(t => {
       if (t.status === 'Completed') completed++;
       else if (t.status === 'In Progress') inProgress++;
       else if (t.status === 'Cancelled') cancelled++;
@@ -534,7 +544,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
     });
 
     return { all, pending, inProgress, completed, cancelled };
-  }, [tasks]);
+  }, [modeTasks]);
 
   // Filtered tasks (after applying bunny filter):
   const filteredTasks = useMemo(() => {
@@ -548,9 +558,9 @@ export const Op27View: React.FC<Op27ViewProps> = ({
   }, [baseContextTasks, bunnyFilter]);
 
   const selectedTaskObjects = useMemo(() => {
-    const raw = tasks.filter(t => selectedTasks.includes(t.id));
+    const raw = modeTasks.filter(t => selectedTasks.includes(t.id));
     return sortTasksByChunkAscending(raw);
-  }, [tasks, selectedTasks]);
+  }, [modeTasks, selectedTasks]);
 
   // Formatted total duration sum
   const formattedTotalTime = useMemo(() => {
@@ -590,7 +600,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
   };
 
   const toggleSelectTask = (id: string) => {
-    const task = tasks.find(t => t.id === id);
+    const task = modeTasks.find(t => t.id === id);
     if (!task) return;
 
     setSelectedTasks(prev => {
@@ -600,7 +610,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
 
       // If there are already selected tasks, enforce SAME teacher & SAME stage
       if (prev.length > 0) {
-        const firstSelected = tasks.find(t => t.id === prev[0]);
+        const firstSelected = modeTasks.find(t => t.id === prev[0]);
         if (firstSelected) {
           const firstTeacher = (firstSelected.teacher || '').trim().toLowerCase();
           const taskTeacher = (task.teacher || '').trim().toLowerCase();
@@ -794,8 +804,8 @@ export const Op27View: React.FC<Op27ViewProps> = ({
             </div>
 
             <div className="bg-black/30 border border-white/10 rounded-2xl px-5 py-3 text-center min-w-[100px]">
-              <div className="text-2xl font-black text-blue-400 font-mono">{tasks.length}</div>
-              <div className="text-[11px] text-muted font-bold">إجمالي المهام</div>
+              <div className="text-2xl font-black text-blue-400 font-mono">{modeTasks.length}</div>
+              <div className="text-[11px] text-muted font-bold">{isMarag3atMode ? 'مهام المراجعات (RE)' : 'إجمالي المهام'}</div>
             </div>
 
             {/* Collapse / Expand Toggle Button */}
@@ -1077,7 +1087,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
               className="mt-3 inline-flex items-center gap-2 px-5 py-2 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-400 hover:text-blue-300 font-bold rounded-xl text-xs transition-all cursor-pointer shadow-sm hover:scale-105"
             >
               <Layers size={14} />
-              <span>عرض جميع العمليات والمهام مباشرة ({tasks.length} مهمة)</span>
+              <span>{isMarag3atMode ? `عرض جميع مهام المراجعات (RE) مباشرة (${modeTasks.length} مهمة)` : `عرض جميع العمليات والمهام مباشرة (${modeTasks.length} مهمة)`}</span>
             </button>
           </div>
 

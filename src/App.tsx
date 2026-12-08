@@ -1689,6 +1689,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           drive_final: '',
           canceled: false,
           missing_details: false,
+          priority: Boolean(item.priority),
+          priority_date: item.priority_date || item.priorityDate || '',
           updated_at: new Date().toISOString()
         }));
 
@@ -5127,6 +5129,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               storage: item.storage || '',
               notes: item.notes || '',
               drive_raw: item.driveRaw || item.drive_raw || '',
+              ...(Boolean(item.priority) ? { priority: true, priority_date: item.priorityDate || item.priority_date || '' } : {}),
               updated_at: new Date().toISOString()
             })
             .eq('code', existingVeRow.code);
@@ -5156,7 +5159,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                         by: item.by || r.by,
                         storage: item.storage || r.storage,
                         notes: item.notes || r.notes,
-                        driveRaw: item.driveRaw || item.drive_raw || r.driveRaw
+                        driveRaw: item.driveRaw || item.drive_raw || r.driveRaw,
+                        ...(Boolean(item.priority) ? { priority: true, priorityDate: item.priorityDate || item.priority_date || r.priorityDate || '' } : {})
                       }
                     : r
                 )
@@ -5186,6 +5190,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             drive_final: '',
             canceled: false,
             missing_details: false,
+            priority: Boolean(item.priority),
+            priority_date: item.priorityDate || item.priority_date || '',
             updated_at: new Date().toISOString()
           };
 
@@ -5231,6 +5237,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               publish: false,
               sharedLink: '',
               hardDriveStatus: null,
+              priority: Boolean(newVeRecord.priority),
+              priorityDate: newVeRecord.priority_date || '',
               uniqueKey: targetCode,
               createdAt: newVeRecord.updated_at,
               updatedAt: newVeRecord.updated_at
@@ -5465,8 +5473,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         canceled: isCanceled,
         missing_details: isMissing,
         ...(newRowData[21] !== undefined ? { hard_drive_status: newRowData[21] } : {}),
-        ...(activeGid === '1939073164' && newRowData[22] !== undefined ? { priority: Boolean(updatedItem.priority) } : {}),
-        ...(activeGid === '1939073164' && newRowData[23] !== undefined ? { priority_date: priorityDateVal } : {}),
+        ...((activeGid === '1939073164' || activeGid === '1436746012') && newRowData[22] !== undefined ? { priority: Boolean(updatedItem.priority) } : {}),
+        ...((activeGid === '1939073164' || activeGid === '1436746012') && newRowData[23] !== undefined ? { priority_date: priorityDateVal } : {}),
         updated_at: new Date().toISOString()
       };
     }
@@ -5768,6 +5776,33 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           }
         } else {
           toast.success("تم تحديث الصف بنجاح في Supabase! 🚀");
+        }
+
+        // Two-way priority sync between Shooting (reels_shooting_26) <-> Ve (reels_ve_26)
+        if ((activeGid === '1436746012' || activeGid === '1939073164') && (dbPayload.priority !== undefined || dbPayload.priority_date !== undefined)) {
+          const syncTargetCode = String(updatedItem.code || oldCode || '').trim();
+          if (syncTargetCode) {
+            const otherTable = activeGid === '1436746012' ? 'reels_ve_26' : 'reels_shooting_26';
+            const otherGid = activeGid === '1436746012' ? '1939073164' : '1436746012';
+            const syncPatch: Record<string, any> = { updated_at: new Date().toISOString() };
+            if (dbPayload.priority !== undefined) syncPatch.priority = Boolean(updatedItem.priority);
+            if (dbPayload.priority_date !== undefined) syncPatch.priority_date = updatedItem.priorityDate || '';
+            await supabase.from(otherTable).update(syncPatch).ilike('code', syncTargetCode);
+            setReelsDbByGid(prev => {
+              const list = prev[otherGid];
+              if (!Array.isArray(list)) return prev;
+              const next = {
+                ...prev,
+                [otherGid]: list.map((r: any) =>
+                  String(r.code || '').trim().toLowerCase() === syncTargetCode.toLowerCase()
+                    ? { ...r, priority: Boolean(updatedItem.priority), priorityDate: updatedItem.priorityDate || '' }
+                    : r
+                ),
+              };
+              try { localStorage.setItem('reels_db_cache_v2', JSON.stringify(next)); } catch {}
+              return next;
+            });
+          }
         }
 
         // Telegram Notifications Trigger (Done / Edits)
@@ -7932,7 +7967,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     );
     if (['1436746012', '1939073164', '798246690'].includes(activeGid)) return ( // Shooting, Ve, Counter
       <>
-        {activeGid === '1939073164' && (
+        {(activeGid === '1939073164' || activeGid === '1436746012') && (
           <th className="px-2 py-4 text-center th-style text-purple-400 font-bold whitespace-nowrap">أولوية</th>
         )}
         <th className="px-4 py-4 text-center th-style"><ColFilter colKey="date" label="Date" /></th>
@@ -8189,7 +8224,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     extraNames: uniqueExtraNames
   }), [uniqueBranches, uniqueYears, uniqueTypes, uniqueFormats, editorsList, uniqueExtraNames]);
 
-  const colSpan = isOperations ? 7 : isTagme3at ? (tagmeViewMode === 'SIMPLE' ? 8 : 13) : isStageTab ? 13 : activeGid === '0' ? 18 : activeGid === '1939073164' ? (veViewMode === 'SIMPLE' ? 18 : 23) : activeGid === '1436746012' ? 18 : activeGid === '798246690' ? 16 : 7;
+  const colSpan = isOperations ? 7 : isTagme3at ? (tagmeViewMode === 'SIMPLE' ? 8 : 13) : isStageTab ? 13 : activeGid === '0' ? 18 : activeGid === '1939073164' ? (veViewMode === 'SIMPLE' ? 18 : 23) : activeGid === '1436746012' ? 19 : activeGid === '798246690' ? 16 : 7;
 
   const effectiveLoading = isTagme3at 
     ? (isTagmeDbLoading && tagmeDbRows.length === 0)
@@ -11762,9 +11797,17 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                         const todayDayIdx = nowDate.getDay();
                         const todayVePriorityLimit = Number(veDailyLimits[todayDayIdx] ?? DEFAULT_VE_DAILY_LIMITS[todayDayIdx] ?? 3);
                         const veAllRows = reelsDbByGid['1939073164'] || [];
-                        const todayVePriorityCount = activeGid === '1939073164'
-                          ? veAllRows.filter((r: any) => Boolean(r.priority) && (r.priorityDate === todayStr || (!r.priorityDate && !r.done && !r.canceled))).length
-                          : 0;
+                        const shootingAllRows = reelsDbByGid['1436746012'] || [];
+                        const todayPriorityCodeSet = new Set<string>();
+                        if (activeGid === '1939073164' || activeGid === '1436746012') {
+                          for (const r of [...veAllRows, ...shootingAllRows]) {
+                            if (Boolean(r.priority) && (r.priorityDate === todayStr || (!r.priorityDate && !r.done && !r.canceled))) {
+                              const normCode = String(r.code || r.id || '').trim().toLowerCase();
+                              if (normCode) todayPriorityCodeSet.add(normCode);
+                            }
+                          }
+                        }
+                        const todayVePriorityCount = todayPriorityCodeSet.size;
                         return <ShootingRow key={item.code || item.id || item.uniqueKey || idx} item={item} index={idx} activeGid={activeGid} onToggleFilmed={handleFilmedToggle} onToggleEditCheck={handleToggleEditCheck} loadingFilmedCode={loadingFilmedCode} onUpdateShootingRow={handleUpdateShootingRow} liveData={liveData} allReelsCodes={allReelsCodesSet} sequenceRegistry={sequenceRegistry} optionsLists={reelsOptionsLists} autofillDrag={autofillDrag} setAutofillDrag={setAutofillDrag} onApplyAutofill={handleApplyAutofill} activeCell={activeCell} setActiveCell={setActiveCell} toast={toast} isSubscribed={isSubscribed} onToggleSubscribe={toggleSubscribe} isSimple={activeGid === '1939073164' && veViewMode === 'SIMPLE'} publishedTasks={publishedTasks} sharedLinks={sharedLinks} onTogglePublish={handleTogglePublish} onUpdateSharedLink={handleUpdateSharedLink} noteAuthors={noteAuthors} canSetVePriority={todayVePriorityCount < todayVePriorityLimit} todayVePriorityCount={todayVePriorityCount} todayVePriorityLimit={todayVePriorityLimit} onVePriorityLimitBlocked={(blockedItem: any) => setVePriorityLimitModal({ isOpen: true, count: todayVePriorityCount, limit: todayVePriorityLimit, dayName: ARABIC_DAY_NAMES[todayDayIdx] || '', pendingItem: blockedItem })} />;
                       }
                       return <StageRow key={idx} item={item} index={idx} tagmeTransfers={tagmeTransfers} onTagmeToggle={handleTagmeToggle} activeLabel={activeLabel} isGlowing={isGlowing} onUpdateDate={handleUpdateDate} onUpdateWeek={handleUpdateWeek} onUpdateThumbnailLink={handleUpdateThumbnailLink} onUpdateTime={handleUpdateTime} onUpdateYoutubeLink={handleUpdateYoutubeLink} onUpdateUploaded={handleUpdateUploaded} onToggleDelivered={handleToggleDelivered} onDeleteRow={handleDeleteStageRow} />;

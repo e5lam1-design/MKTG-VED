@@ -354,6 +354,8 @@ export const ShootingRow = React.memo(({ item, index, activeGid, onToggleFilmed,
     ? optimisticDone 
     : (isHardDrive ? hardDriveStatus === 'approved' : (item.done === true || item.done === 'TRUE'));
   const isVe = activeGid === '1939073164';
+  const isShooting = activeGid === '1436746012';
+  const hasPriorityCol = isVe || isShooting;
   const isFilmed = Boolean(editForm.filmed || item.filmed === true || item.filmed === 'TRUE');
   const isRowActive = activeCell?.rowIndex === index;
   const isPrivilegedUser = profile?.role === 'admin' || profile?.role === 'manager' || profile?.role === 'supervisor';
@@ -401,12 +403,20 @@ export const ShootingRow = React.memo(({ item, index, activeGid, onToggleFilmed,
                     : (!isVe && isFilmed)
                       ? { 
                           background: 'linear-gradient(90deg, rgba(16, 185, 129, 0.25) 0%, rgba(5, 150, 105, 0.14) 50%, rgba(16, 185, 129, 0.20) 100%)', 
-                          borderLeft: '5px solid #10b981',
-                          boxShadow: 'inset 0 0 35px rgba(16, 185, 129, 0.18)'
+                          borderLeft: (isShooting && isPriority) ? '5px solid #a855f7' : '5px solid #10b981',
+                          boxShadow: (isShooting && isPriority)
+                            ? 'inset 0 0 35px rgba(147, 51, 234, 0.24)'
+                            : 'inset 0 0 35px rgba(16, 185, 129, 0.18)'
                         }
-                      : isMissing
-                        ? { background: 'rgba(245, 158, 11, 0.08)' }
-                        : {}
+                      : (isShooting && isPriority)
+                        ? {
+                            background: 'linear-gradient(90deg, rgba(147, 51, 234, 0.22) 0%, rgba(126, 34, 206, 0.12) 50%, rgba(147, 51, 234, 0.16) 100%)',
+                            borderLeft: '5px solid #a855f7',
+                            boxShadow: 'inset 0 0 32px rgba(147, 51, 234, 0.18)'
+                          }
+                        : isMissing
+                          ? { background: 'rgba(245, 158, 11, 0.08)' }
+                          : {}
       }
       className={`transition-all duration-300 border-b ${
         isCanceled 
@@ -420,12 +430,16 @@ export const ShootingRow = React.memo(({ item, index, activeGid, onToggleFilmed,
                 : (isVe && isPriority)
                   ? 'border-purple-500/40 text-purple-50 ring-1 ring-inset ring-purple-500/30 bg-purple-950/25 hover:bg-purple-950/40'
                   : (!isVe && isFilmed)
-                    ? 'border-emerald-500/40 text-emerald-50 bg-emerald-950/40 hover:bg-emerald-900/50'
-                    : isMissing ? 'border-white/[0.03] text-amber-100/90' 
-                    : 'border-white/[0.03]'
+                    ? (isShooting && isPriority)
+                      ? 'border-purple-500/50 text-emerald-50 ring-1 ring-inset ring-purple-400/45 bg-emerald-950/40 hover:bg-emerald-900/50'
+                      : 'border-emerald-500/40 text-emerald-50 bg-emerald-950/40 hover:bg-emerald-900/50'
+                    : (isShooting && isPriority)
+                      ? 'border-purple-500/40 text-purple-50 ring-1 ring-inset ring-purple-500/30 bg-purple-950/25 hover:bg-purple-950/40'
+                      : isMissing ? 'border-white/[0.03] text-amber-100/90' 
+                      : 'border-white/[0.03]'
       } row-hover ${isGlowing ? 'bg-emerald-500/20 shadow-[inset_0_0_25px_rgba(16,185,129,0.4)] ring-2 ring-emerald-500/50 border-emerald-500/50 animate-pulse relative z-10' : isRowActive ? 'relative z-20' : ''}`}
     >
-      {activeGid === '1939073164' && (
+      {hasPriorityCol && (
         <td className="px-2 py-5 text-center">
           <button
             type="button"

@@ -253,6 +253,112 @@ export const HomeView: React.FC<HomeViewProps> = ({
   });
   const [loadingVeLimits, setLoadingVeLimits] = useState(false);
   const [savingVeLimits, setSavingVeLimits] = useState(false);
+  const [todayVeStats, setTodayVeStats] = useState<{
+    doneByDay: Record<string, number>;
+    weekDoneTotal: number;
+    priorityUsedToday: number;
+    loading: boolean;
+  }>({ doneByDay: {}, weekDoneTotal: 0, priorityUsedToday: 0, loading: false });
+
+  // Lightweight live fetch for current Egyptian week (Sat -> Fri) VE Done counts per day (matching ReelsAnalytics) + today's deduplicated VE/Shooting priority count
+  const fetchTodayVeSummary = async () => {
+    if (!canManageVePriorityLimits || isDemo) return;
+    setTodayVeStats(prev => ({ ...prev, loading: true }));
+    try {
+      const now = new Date();
+      const todayY = now.getFullYear();
+      const todayM = now.getMonth();
+      const todayD = now.getDate();
+      const daysSinceSat = (now.getDay() + 1) % 7;
+      const startOfWeekSat = new Date(todayY, todayM, todayD - daysSinceSat, 0, 0, 0, 0);
+      const endOfWeekFri = new Date(todayY, todayM, todayD - daysSinceSat + 6, 23, 59, 59, 999);
+      const startOfWeekIso = startOfWeekSat.toISOString();
+      const todayStr = `${todayY}-${String(todayM + 1).padStart(2, '0')}-${String(todayD).padStart(2, '0')}`;
+
+      const parseAnalyticsDate = (dStr?: string | null): Date | null => {
+        if (!dStr) return null;
+        const clean = String(dStr).trim();
+        if (!clean) return null;
+        const parts = clean.split('/');
+        if (parts.length === 3) {
+          const m = parseInt(parts[0], 10) - 1;
+          const d = parseInt(parts[1], 10);
+          const y = parseInt(parts[2], 10);
+          const dt = new Date(y, m, d);
+          if (!isNaN(dt.getTime())) return dt;
+        }
+        const dt = new Date(clean);
+        return !isNaN(dt.getTime()) ? dt : null;
+      };
+
+      const [veDoneRes, vePrioRes, shootingPrioRes] = await Promise.all([
+        supabase
+          .from('reels_ve_26')
+          .select('id, code, done, canceled, filming_date, date, updated_at, created_at')
+          .eq('done', true)
+          .or(`updated_at.gte.${startOfWeekIso},updated_at.is.null`),
+        supabase
+          .from('reels_ve_26')
+          .select('id, code, done, canceled, priority, priority_date')
+          .eq('priority', true),
+        supabase
+          .from('reels_shooting_26')
+          .select('id, code, filmed, canceled, priority, priority_date')
+          .eq('priority', true),
+      ]);
+
+      const doneByDay: Record<string, number> = { '6': 0, '0': 0, '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
+      let weekDoneTotal = 0;
+      (veDoneRes.data || []).forEach((r: any) => {
+        if (!r || r.canceled === true || r.done !== true) return;
+        const hasIdentity = Boolean(String(r.code || r.id || '').trim());
+        if (!hasIdentity) return;
+        const dDate =
+          parseAnalyticsDate(r.updated_at) ||
+          parseAnalyticsDate(r.filming_date) ||
+          parseAnalyticsDate(r.date) ||
+          parseAnalyticsDate(r.created_at);
+        if (dDate && dDate >= startOfWeekSat && dDate <= endOfWeekFri) {
+          const k = String(dDate.getDay());
+          doneByDay[k] = (doneByDay[k] || 0) + 1;
+          weekDoneTotal++;
+        }
+      });
+
+      const prioCodes = new Set<string>();
+      (vePrioRes.data || []).forEach((r: any) => {
+        if (!r || r.priority !== true) return;
+        const pDate = String(r.priority_date || '').trim();
+        const isTodayPrio = pDate === todayStr || (!pDate && !r.done && !r.canceled);
+        if (!isTodayPrio) return;
+        const key = String(r.code || r.id || '').trim().toLowerCase();
+        if (key) prioCodes.add(key);
+      });
+      (shootingPrioRes.data || []).forEach((r: any) => {
+        if (!r || r.priority !== true) return;
+        const pDate = String(r.priority_date || '').trim();
+        const isTodayPrio = pDate === todayStr || (!pDate && !r.filmed && !r.canceled);
+        if (!isTodayPrio) return;
+        const key = String(r.code || r.id || '').trim().toLowerCase();
+        if (key) prioCodes.add(key);
+      });
+
+      setTodayVeStats({
+        doneByDay,
+        weekDoneTotal,
+        priorityUsedToday: prioCodes.size,
+        loading: false,
+      });
+    } catch (err) {
+      console.error('Error fetching today VE summary:', err);
+      setTodayVeStats(prev => ({ ...prev, loading: false }));
+    }
+  };
+
+  useEffect(() => {
+    if (!canManageVePriorityLimits) return;
+    void fetchTodayVeSummary();
+  }, [canManageVePriorityLimits, isDemo]);
 
   // Load VE priority daily limits from Supabase dashboard_data
   useEffect(() => {
@@ -1627,7 +1733,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* ⚡ Daily VE Priority Limits Card — Admin & Ziad Emad Only */}
       {canManageVePriorityLimits && (() => {
-        const todayDayIndex = new Date().getDay();
+        const now = new Date();
+        const todayDayIndex = now.getDay();
+        const daysSinceSat = (todayDayIndex + 1) % 7;
+        const startOfWeekSat = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysSinceSat);
         const todayDayInfo = VE_PRIORITY_DAYS.find(d => d.dayIndex === todayDayIndex);
         const todayLimit = vePriorityLimits[String(todayDayIndex)] ?? DEFAULT_VE_PRIORITY_LIMITS[String(todayDayIndex)] ?? 3;
         return (
@@ -1649,7 +1758,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   )}
                 </div>
                 <p className="text-[11px] text-white/60 arabic-text">
-                  تحديد الحد الأقصى لعدد ريلز الأولوية المسموح بطلبها يومياً في شيت VE لكل يوم من أيام الأسبوع.
+                  تحديد الحد الأقصى لريلز الأولوية يومياً في شيت VE ومقارنته بالإنجاز الفعلي لكل يوم في الأسبوع الحالي (السبت ← الجمعة).
                 </p>
               </div>
 
@@ -1669,9 +1778,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-              {VE_PRIORITY_DAYS.map((day) => {
+              {VE_PRIORITY_DAYS.map((day, idx) => {
                 const isToday = day.dayIndex === todayDayIndex;
+                const isFuture = idx > daysSinceSat;
+                const dayDate = new Date(
+                  startOfWeekSat.getFullYear(),
+                  startOfWeekSat.getMonth(),
+                  startOfWeekSat.getDate() + idx
+                );
+                const shortDate = `${dayDate.getDate()}/${dayDate.getMonth() + 1}`;
                 const value = vePriorityLimits[day.key] ?? DEFAULT_VE_PRIORITY_LIMITS[day.key] ?? 3;
+                const actualDone = todayVeStats.doneByDay[day.key] ?? 0;
+
                 return (
                   <div
                     key={`ve-limit-${day.key}`}
@@ -1682,9 +1800,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className={`text-xs font-black arabic-text ${isToday ? 'text-white' : 'text-white/80'}`}>
-                        {day.label}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`text-xs font-black arabic-text ${isToday ? 'text-white' : 'text-white/80'}`}>
+                          {day.label}
+                        </span>
+                        <span className="text-[10px] font-mono text-white/45 font-bold">
+                          {shortDate}
+                        </span>
+                      </div>
                       {isToday && (
                         <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[9px] font-black arabic-text">
                           اليوم
@@ -1708,9 +1831,81 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       />
                       <span className="text-[10px] text-white/50 font-bold arabic-text shrink-0">ريل</span>
                     </div>
+
+                    {/* Actual VE Done count for this weekday */}
+                    <div
+                      className={`pt-2 border-t border-white/10 flex items-center justify-between gap-1 rounded-xl px-2 py-1 text-[11px] font-bold ${
+                        actualDone > 0
+                          ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
+                          : isFuture
+                          ? 'bg-white/[0.02] text-white/40'
+                          : 'bg-white/[0.03] text-white/55'
+                      }`}
+                    >
+                      {todayVeStats.loading ? (
+                        <span className="w-full text-center font-mono text-[10px] text-white/50">...</span>
+                      ) : isFuture && actualDone === 0 ? (
+                        <>
+                          <span className="arabic-text text-[10px]">قادم</span>
+                          <span className="font-mono">—</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="arabic-text text-[10px]">
+                            {actualDone > 0 ? '✅ منجز' : 'منجز'}
+                          </span>
+                          <span className={`font-mono font-black ${actualDone > 0 ? 'text-emerald-200 text-xs' : 'text-white/60'}`}>
+                            {actualDone}
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 );
               })}
+            </div>
+
+            {/* Live Weekly VE Total & Today's Priority Usage Footer Strip */}
+            <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="px-3.5 py-2 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center gap-2">
+                  <CheckCircle2 size={15} className="text-emerald-400 shrink-0" />
+                  <span className="text-xs font-black text-emerald-300 arabic-text">
+                    إجمالي إنجاز الأسبوع:{' '}
+                    <span className="font-mono text-sm text-emerald-200 px-1">
+                      {todayVeStats.loading ? '...' : todayVeStats.weekDoneTotal}
+                    </span>{' '}
+                    ريل
+                  </span>
+                </div>
+
+                <div
+                  className={`px-3.5 py-2 rounded-2xl border flex items-center gap-2 ${
+                    todayVeStats.priorityUsedToday >= todayLimit
+                      ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                      : 'bg-purple-500/15 border-purple-400/35 text-purple-200'
+                  }`}
+                >
+                  <Zap size={14} className="shrink-0" />
+                  <span className="text-xs font-bold arabic-text">
+                    أولوية اليوم المستخدمة:{' '}
+                    <span className="font-mono font-black">
+                      {todayVeStats.loading ? '...' : `${todayVeStats.priorityUsedToday} / ${todayLimit}`}
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void fetchTodayVeSummary()}
+                disabled={todayVeStats.loading}
+                className="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-white/70 hover:text-white flex items-center gap-1.5 transition-all cursor-pointer self-start sm:self-auto arabic-text shrink-0"
+                title="تحديث إنجاز الأسبوع"
+              >
+                <RefreshCw size={12} className={todayVeStats.loading ? 'animate-spin text-emerald-400' : ''} />
+                <span>تحديث</span>
+              </button>
             </div>
           </div>
         );

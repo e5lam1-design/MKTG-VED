@@ -1229,6 +1229,8 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                   const stageShort = getStageShort(task.stage);
                   const isTransferred = transferredKeys.has('yt-op27-' + task.id) || 
                     transferredKeys.has(task.id) || 
+                    (task.fullName ? transferredKeys.has(task.fullName) : false) ||
+                    (task.filingName ? transferredKeys.has(task.filingName) : false) ||
                     transferredKeys.has(`[يوتيوب] ${task.name || task.fullName}`) || 
                     transferredKeys.has(`[يوتيوب] ${task.fullName || task.name}`);
 

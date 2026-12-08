@@ -6761,7 +6761,9 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
     const sortedSelected = sortTasksByChunkAscending(selectedForMerge);
     const sample = sortedSelected[0];
-    const stage = getTargetStageGid(sample);
+    const stage = (isMarag3atMode || sortedSelected.some(i => isMarag3atReLesson(i)))
+      ? getTargetStage26(sample)
+      : getTargetStageGid(sample);
     
     const combinedCodes = sortedSelected.map(i => i.filingName || i.name).join('\n');
     const combinedNames = sortedSelected.map(i => i.name).join(' | ');
@@ -6847,8 +6849,20 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             notifyCoreCountsChanged([stage.gid]);
             await autoSyncItemToMarag3at(mergedItem, stage.label);
             toast.success(`🚀📚 تم تجميع الدروس وإضافتها تلقائياً في شيت ${stage.label} + شيت المراجعات!`);
-          } else if (activeGid === stage.gid) {
-            setStageDbRows(prev => [mergedItem, ...prev.filter(x => x.uniqueKey !== uniqueKey)]);
+          } else {
+            lastStageUpdatedAtRef.current[stage.gid] = '';
+            setStageDbByGid(prevMap => {
+              const list = prevMap[stage.gid] || [];
+              const nextMap = { ...prevMap, [stage.gid]: [mergedItem, ...list.filter(x => x.uniqueKey !== uniqueKey)] };
+              try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+              return nextMap;
+            });
+            setStageUncompletedCounts(prev => {
+              const next = { ...prev, [stage.gid]: (prev[stage.gid] || 0) + 1 };
+              try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+              return next;
+            });
+            notifyCoreCountsChanged([stage.gid]);
           }
         }
       } catch (err) {
@@ -6881,7 +6895,9 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   }, [metaKey]);
 
   const handleYoutubeToggle = async (item: any, isChecked: boolean) => {
-    const stage = getTargetStageGid(item);
+    const stage = (isMarag3atMode || isMarag3atReLesson(item))
+      ? getTargetStage26(item)
+      : getTargetStageGid(item);
     const uniqueKey = 'yt-' + (item.uniqueKey || generateKey(item));
     const targetTable = activeStageTableMap[stage.gid];
 
@@ -6889,8 +6905,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     const newItem = {
       uniqueKey: uniqueKey,
       id: uniqueKey,
-      name: `[يوتيوب] ${item.filingName || item.name}`,
-      filingName: item.name,
+      name: item.filingName || item.name,
+      filingName: item.name || item.filingName,
       val: item.year || item.term || 'YouTube',
       idVal: item.date || item.teacher || '---',
       date: item.date || new Date().toISOString().split('T')[0],
@@ -6964,35 +6980,47 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
           if (error) {
             console.error('Error upserting youtube transfer to stage table:', error);
-            if (isMarag3atMode) toast.error(`تعذر النقل إلى شيت ${stage.label}: ${error.message}`);
-          } else if (isMarag3atMode) {
-            lastStageUpdatedAtRef.current[stage.gid] = '';
-            setStageDbByGid(prevMap => {
-              const list = prevMap[stage.gid] || [];
-              const nextMap = { ...prevMap, [stage.gid]: [newItem, ...list.filter(x => x.uniqueKey !== uniqueKey)] };
-              try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
-              return nextMap;
+            toast.error(`تعذر النقل إلى شيت ${stage.label}: ${error.message}`);
+            return;
+          }
+          lastStageUpdatedAtRef.current[stage.gid] = '';
+          setStageDbByGid(prevMap => {
+            const list = prevMap[stage.gid] || [];
+            const nextMap = { ...prevMap, [stage.gid]: [newItem, ...list.filter(x => x.uniqueKey !== uniqueKey)] };
+            try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+            return nextMap;
+          });
+          if (!isMarag3atMode) {
+            setStageUncompletedCounts(prev => {
+              const next = { ...prev, [stage.gid]: (prev[stage.gid] || 0) + 1 };
+              try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+              return next;
             });
-            notifyCoreCountsChanged([stage.gid]);
+          }
+          notifyCoreCountsChanged([stage.gid]);
+          if (isMarag3atMode) {
             await autoSyncItemToMarag3at(newItem, stage.label);
             toast.success(`🚀📚 تم إضافة الدرس تلقائياً في شيت ${stage.label} + شيت المراجعات!`);
-          } else if (activeGid === stage.gid) {
-            setStageDbRows(prev => [newItem, ...prev.filter(x => x.uniqueKey !== uniqueKey)]);
           }
         } else {
           await supabase.from(targetTable).delete().eq('unique_key', uniqueKey);
-          if (isMarag3atMode) {
-            lastStageUpdatedAtRef.current[stage.gid] = '';
-            setStageDbByGid(prevMap => {
-              const list = prevMap[stage.gid] || [];
-              const nextMap = { ...prevMap, [stage.gid]: list.filter(x => x.uniqueKey !== uniqueKey) };
-              try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
-              return nextMap;
+          lastStageUpdatedAtRef.current[stage.gid] = '';
+          setStageDbByGid(prevMap => {
+            const list = prevMap[stage.gid] || [];
+            const nextMap = { ...prevMap, [stage.gid]: list.filter(x => x.uniqueKey !== uniqueKey) };
+            try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+            return nextMap;
+          });
+          if (!isMarag3atMode) {
+            setStageUncompletedCounts(prev => {
+              const next = { ...prev, [stage.gid]: Math.max(0, (prev[stage.gid] || 0) - 1) };
+              try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+              return next;
             });
-            notifyCoreCountsChanged([stage.gid]);
+          }
+          notifyCoreCountsChanged([stage.gid]);
+          if (isMarag3atMode) {
             await removeAutoSyncedMarag3atItem(uniqueKey);
-          } else if (activeGid === stage.gid) {
-            setStageDbRows(prev => prev.filter(x => x.uniqueKey !== uniqueKey));
           }
         }
       } catch (err) {
@@ -10692,8 +10720,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 if (itemDuration === '0:00:00' || itemDuration === '00:00') itemDuration = '';
 
                 const nowIso = new Date().toISOString();
-                const displayName = `[يوتيوب] ${taskItem.name || taskItem.fullName}`;
-                const filingName = taskItem.fullName || taskItem.name || '---';
+                const displayName = taskItem.fullName || taskItem.filingName || taskItem.name || '';
+                const filingName = taskItem.name || taskItem.fullName || '---';
                 const itemDate = taskItem.dueDate || taskItem.startDate || nowIso.split('T')[0];
 
                 if (!isDemo) {
@@ -10928,8 +10956,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                     const reItem = {
                       uniqueKey,
                       id: uniqueKey,
-                      name: `[يوتيوب] ${taskItem.name || taskItem.fullName}`,
-                      filingName: taskItem.fullName || taskItem.name,
+                      name: taskItem.fullName || taskItem.filingName || taskItem.name,
+                      filingName: taskItem.name || taskItem.fullName,
                       val: targetStage.label,
                       idVal: taskItem.teacher || '---',
                       date: taskItem.dueDate || taskItem.startDate || new Date().toISOString().split('T')[0],
@@ -10990,8 +11018,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                   const transferredItem = {
                     uniqueKey: uniqueKey,
                     id: uniqueKey,
-                    name: `[يوتيوب] ${taskItem.name || taskItem.fullName}`,
-                    filingName: taskItem.fullName || taskItem.name,
+                    name: taskItem.fullName || taskItem.filingName || taskItem.name,
+                    filingName: taskItem.name || taskItem.fullName,
                     val: targetStage.label,
                     idVal: taskItem.teacher || '---',
                     date: taskItem.dueDate || taskItem.startDate || new Date().toISOString().split('T')[0],

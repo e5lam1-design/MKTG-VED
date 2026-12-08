@@ -1,19 +1,34 @@
+const STAGE_26_BY_CODE: Record<string, { gid: string; label: string; year: string }> = {
+  J4: { gid: '497207661', label: 'Junior 4', year: 'j4' },
+  J5: { gid: '96752860', label: 'Junior 5', year: 'j5' },
+  J6: { gid: '346788121', label: 'Junior 6', year: 'j6' },
+  M1: { gid: '458352282', label: 'Middle 1', year: 'm1' },
+  M2: { gid: '2113852114', label: 'Middle 2', year: 'm2' },
+  M3: { gid: '2089699920', label: 'Middle 3', year: 'm3' },
+  S1: { gid: '1640460225', label: 'Senior 1', year: 's1' },
+  S2: { gid: '595027661', label: 'Senior 2', year: 's2' },
+  S3: { gid: '286303232', label: 'Senior 3', year: 's3' },
+};
+
 export const getTargetStage26 = (item: any) => {
+  // 0. Marag3at RE-... prefix ALWAYS carries the authoritative year code right after RE- (e.g. RE-M2-T1...)
+  const reCandidates = [item?.filingName, item?.fullName, item?.name];
+  for (const cand of reCandidates) {
+    const str = String(cand || '').trim();
+    const reMatch = str.match(/^RE[\s\-_]+(J4|J5|J6|M1|M2|M3|S1|S2|S3)(?:[\s\-_]|$)/i);
+    if (reMatch) {
+      const matched = STAGE_26_BY_CODE[reMatch[1].toUpperCase()];
+      if (matched) return matched;
+    }
+  }
+
   const code = String(item?.stageCode || '').toUpperCase().trim();
   const stage = String(item?.stage || '').toUpperCase().trim();
   const full = String(item?.fullName || item?.filingName || item?.name || item?.course || '').toUpperCase();
   const combined = `${code} | ${stage} | ${full}`;
 
   // 1. Check exact stageCode first (highest priority and precision matching Supabase stage tables)
-  if (code === 'S1') return { gid: '1640460225', label: 'Senior 1', year: 's1' };
-  if (code === 'S2') return { gid: '595027661', label: 'Senior 2', year: 's2' };
-  if (code === 'S3') return { gid: '286303232', label: 'Senior 3', year: 's3' };
-  if (code === 'M1') return { gid: '458352282', label: 'Middle 1', year: 'm1' };
-  if (code === 'M2') return { gid: '2113852114', label: 'Middle 2', year: 'm2' };
-  if (code === 'M3') return { gid: '2089699920', label: 'Middle 3', year: 'm3' };
-  if (code === 'J4') return { gid: '497207661', label: 'Junior 4', year: 'j4' };
-  if (code === 'J5') return { gid: '96752860', label: 'Junior 5', year: 'j5' };
-  if (code === 'J6') return { gid: '346788121', label: 'Junior 6', year: 'j6' };
+  if (STAGE_26_BY_CODE[code]) return STAGE_26_BY_CODE[code];
 
   // 2. Check stage names (Senior / Secondary / Middle / Preparatory / Junior / Primary)
   if (stage.includes('SECONDARY 3') || stage.includes('SENIOR 3') || combined.includes('SENIOR 3') || combined.includes('SECONDARY 3') || combined.includes('ثالثة ثانوي') || combined.includes('3RD SEC') || /[\b\-_]S3[\b\-_]/.test(combined) || combined.startsWith('S3-')) {

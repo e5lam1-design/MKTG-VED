@@ -1016,3 +1016,40 @@ html.light-mode .top-scroll-track::-webkit-scrollbar-track,
 html.light-mode .table-container::-webkit-scrollbar-track {
   background: #bab5ac;
 }
+
+@keyframes marag3at-light-swipe {
+  0% {
+    transform: translateX(-160%) skewX(-22deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  42% {
+    transform: translateX(260%) skewX(-22deg);
+    opacity: 1;
+  }
+  48%, 100% {
+    transform: translateX(260%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.marag3at-swipe-beam {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 48%;
+  pointer-events: none;
+  z-index: 20;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.14) 30%,
+    rgba(255, 255, 255, 0.45) 50%,
+    rgba(255, 255, 255, 0.14) 70%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: marag3at-light-swipe 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}

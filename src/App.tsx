@@ -1375,6 +1375,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             time: i.time || '',
             youtubeLink: i.youtube_link || '',
             uploaded: i.uploaded === true,
+            addedAt: i.added_at || i.created_at || '',
             createdAt: i.created_at,
             updatedAt: i.updated_at
           };
@@ -1389,6 +1390,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 m &&
                 p.uniqueKey === m.uniqueKey &&
                 p.updatedAt === m.updatedAt &&
+                p.addedAt === m.addedAt &&
                 p.delivered === m.delivered &&
                 p.uploaded === m.uploaded &&
                 p.time === m.time &&
@@ -1800,6 +1802,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               time: payload.new.time || '',
               youtubeLink: payload.new.youtube_link || '',
               uploaded: payload.new.uploaded === true,
+              addedAt: payload.new.added_at || payload.new.created_at || '',
               createdAt: payload.new.created_at,
               updatedAt: payload.new.updated_at
             };
@@ -1821,6 +1824,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               time: payload.new.time || '',
               youtubeLink: payload.new.youtube_link || '',
               uploaded: payload.new.uploaded === true,
+              addedAt: payload.new.added_at || payload.new.created_at || '',
               createdAt: payload.new.created_at,
               updatedAt: payload.new.updated_at
             };
@@ -2106,6 +2110,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             publish: i.publish === true || i.is_published === true || i.check === true,
             sharedLink: i.shared_link || '',
             hardDriveStatus: i.hard_drive_status || null,
+            priority: Boolean(i.priority),
+            priorityDate: i.priority_date || '',
             uniqueKey: i.code,
             createdAt: i.created_at,
             updatedAt: i.updated_at
@@ -2213,6 +2219,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 publish: i.publish === true || i.is_published === true || i.check === true,
                 sharedLink: i.shared_link || '',
                 hardDriveStatus: i.hard_drive_status || null,
+                priority: Boolean(i.priority),
+                priorityDate: i.priority_date || '',
                 uniqueKey: i.code,
                 createdAt: i.created_at,
                 updatedAt: i.updated_at
@@ -2277,6 +2285,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 publish: i.publish === true || i.is_published === true || i.check === true,
                 sharedLink: i.shared_link || '',
                 hardDriveStatus: i.hard_drive_status || null,
+                priority: Boolean(i.priority),
+                priorityDate: i.priority_date || '',
                 uniqueKey: i.code,
                 createdAt: i.created_at,
                 updatedAt: i.updated_at
@@ -3767,6 +3777,81 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   const [sortBy, setSortBy] = useState<'default' | 'name' | 'date' | 'addedDate'>('default');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [priorityLimitModal, setPriorityLimitModal] = useState<{ isOpen: boolean; limit: number } | null>(null);
+  const [vePriorityLimitModal, setVePriorityLimitModal] = useState<{ isOpen: boolean; count: number; limit: number; dayName: string; pendingItem?: any } | null>(null);
+
+  const DEFAULT_VE_DAILY_LIMITS: Record<number, number> = { 0: 3, 1: 3, 2: 3, 3: 3, 4: 3, 5: 2, 6: 3 };
+  const ARABIC_DAY_NAMES: Record<number, string> = {
+    0: 'الأحد',
+    1: 'الإثنين',
+    2: 'الثلاثاء',
+    3: 'الأربعاء',
+    4: 'الخميس',
+    5: 'الجمعة',
+    6: 'السبت',
+  };
+
+  const [veDailyLimits, setVeDailyLimits] = useState<Record<number, number>>(() => {
+    try {
+      const saved = localStorage.getItem('ve_priority_daily_limits_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          return { ...DEFAULT_VE_DAILY_LIMITS, ...parsed };
+        }
+      }
+    } catch {}
+    return { ...DEFAULT_VE_DAILY_LIMITS };
+  });
+
+  useEffect(() => {
+    const applyLimits = (raw: any) => {
+      if (!raw) return;
+      try {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (parsed && typeof parsed === 'object') {
+          const merged = { ...DEFAULT_VE_DAILY_LIMITS, ...parsed };
+          setVeDailyLimits(merged);
+          try {
+            localStorage.setItem('ve_priority_daily_limits_v1', JSON.stringify(merged));
+          } catch {}
+        }
+      } catch {}
+    };
+
+    const handleVeLimitsUpdated = (e: any) => {
+      if (e?.detail) applyLimits(e.detail);
+    };
+    window.addEventListener('ve-priority-limits-updated', handleVeLimitsUpdated);
+
+    let veLimitsChannel: any = null;
+    if (!isDemo && supabase) {
+      supabase
+        .from('dashboard_data')
+        .select('value')
+        .eq('key', 've_priority_daily_limits')
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .then(({ data, error }) => {
+          if (!error && data && data[0]?.value) {
+            applyLimits(data[0].value);
+          }
+        });
+
+      veLimitsChannel = supabase
+        .channel('public:ve_priority_daily_limits')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'dashboard_data', filter: 'key=eq.ve_priority_daily_limits' }, (payload: any) => {
+          if (payload?.new?.value) {
+            applyLimits(payload.new.value);
+          }
+        })
+        .subscribe();
+    }
+
+    return () => {
+      window.removeEventListener('ve-priority-limits-updated', handleVeLimitsUpdated);
+      if (veLimitsChannel && supabase) supabase.removeChannel(veLimitsChannel);
+    };
+  }, [isDemo]);
 
   const [tabPriorityLimits, setTabPriorityLimits] = useState<Record<string, number>>(() => {
     try {
@@ -5278,6 +5363,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       const isDone = newRowData[16] === 'TRUE' || newRowData[16] === true;
       const isCanceled = newRowData[18] === 'TRUE' || newRowData[18] === true;
       const isMissing = newRowData[19] === 'TRUE' || newRowData[19] === true;
+      const isPriority = newRowData[22] !== undefined ? Boolean(newRowData[22]) : Boolean(prevItem?.priority);
+      const priorityDateVal = newRowData[23] !== undefined ? String(newRowData[23] || '') : (prevItem?.priorityDate || '');
 
       updatedItem = {
         date: newRowData[0] || '',
@@ -5305,6 +5392,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         editCheck: prevItem?.editCheck ?? prevItem?.edit_check ?? false,
         edit_check: prevItem?.editCheck ?? prevItem?.edit_check ?? false,
         hardDriveStatus: newRowData[21] !== undefined ? newRowData[21] : undefined,
+        priority: isPriority,
+        priorityDate: priorityDateVal,
         uniqueKey: newCode
       };
 
@@ -5331,6 +5420,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         canceled: isCanceled,
         missing_details: isMissing,
         ...(newRowData[21] !== undefined ? { hard_drive_status: newRowData[21] } : {}),
+        ...(activeGid === '1939073164' && newRowData[22] !== undefined ? { priority: Boolean(updatedItem.priority) } : {}),
+        ...(activeGid === '1939073164' && newRowData[23] !== undefined ? { priority_date: priorityDateVal } : {}),
         updated_at: new Date().toISOString()
       };
     }
@@ -5384,6 +5475,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           canceled: 'canceled',
           missingDetails: 'missing_details',
           hardDriveStatus: 'hard_drive_status',
+          priority: 'priority',
+          priorityDate: 'priority_date',
         };
 
     const allowedItemKeys = new Set<string>(changedFields || []);
@@ -6378,6 +6471,117 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     });
   };
 
+  // Marag3at-ONLY auto-sync helper: whenever a lesson (single or merged) is transferred to a stage sheet in /marag3at,
+  // automatically mirror it into marag3at_26 with the exact same 'tgm-' + uniqueKey format as handleTagmeToggle.
+  const autoSyncItemToMarag3at = async (stageItem: any, stageLabel: string) => {
+    if (!isMarag3atMode || isDemo) return;
+    const rawKey = stageItem.uniqueKey || stageItem.id;
+    if (!rawKey) return;
+    const tgmKey = 'tgm-' + rawKey;
+    const normName = String(stageItem.name || '').trim();
+    const normFiling = String(stageItem.filingName || '---').trim();
+
+    // Duplicate guard: skip if same uniqueKey or exact same name + filingName already exists in marag3at_26
+    const alreadyExists = (tagmeDbRows || []).some((r: any) =>
+      r.uniqueKey === tgmKey ||
+      (normName && String(r.name || '').trim() === normName && String(r.filingName || '---').trim() === normFiling)
+    );
+    if (alreadyExists) return;
+
+    const nowIso = new Date().toISOString();
+    const cleanBranch =
+      stageItem.branch && !stageItem.branch.includes('يوتيوب') && !stageItem.branch.includes('تجميعة')
+        ? stageItem.branch
+        : '';
+
+    const dbRecord = {
+      unique_key: tgmKey,
+      name: stageItem.name || '',
+      filing_name: stageItem.filingName || '---',
+      op_sheet: stageItem.opSheet || stageLabel || '',
+      branch: cleanBranch,
+      date: stageItem.date || nowIso.split('T')[0],
+      notes_marketing: '',
+      editor: 'غير محدد',
+      notes_editors: '',
+      done: false,
+      priority: false,
+      cancel: false,
+      thumbnail_link: stageItem.thumbnailLink || '',
+      time: stageItem.time || '',
+      youtube_link: stageItem.youtubeLink || '',
+      uploaded: false,
+      is_transfer: true,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    const { error } = await supabase
+      .from(activeTagmeTable)
+      .upsert(dbRecord, { onConflict: 'unique_key' });
+    if (error) {
+      console.error(`Error auto-syncing to ${activeTagmeTable}:`, error);
+      toast.error(`تم النقل للسنة ولكن تعذر الإضافة التلقائية لشيت المراجعات: ${error.message}`);
+      return;
+    }
+
+    const mappedTagme = {
+      uniqueKey: tgmKey,
+      id: tgmKey,
+      name: dbRecord.name,
+      filingName: dbRecord.filing_name,
+      opSheet: dbRecord.op_sheet,
+      branch: dbRecord.branch,
+      date: dbRecord.date,
+      notesMarketing: '',
+      editor: 'غير محدد',
+      notesEditors: '',
+      done: false,
+      priority: false,
+      cancel: false,
+      thumbnailLink: dbRecord.thumbnail_link,
+      time: dbRecord.time,
+      youtubeLink: dbRecord.youtube_link,
+      uploaded: false,
+      isTransfer: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    setTagmeDbRows(prev => [mappedTagme, ...prev.filter(x => x.uniqueKey !== tgmKey)]);
+    setTagmeTransfers(prev => [
+      { ...mappedTagme, isTagmeTransfer: true },
+      ...prev.filter((x: any) => x.uniqueKey !== tgmKey),
+    ]);
+    setStageUncompletedCounts(prev => {
+      const next = { ...prev, ['1535230545']: (prev['1535230545'] || 0) + 1 };
+      try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+      return next;
+    });
+    notifyCoreCountsChanged(['1535230545']);
+  };
+
+  const removeAutoSyncedMarag3atItem = async (rawStageKey: string) => {
+    if (!isMarag3atMode || isDemo || !rawStageKey) return;
+    const tgmKey = 'tgm-' + rawStageKey;
+    const { error } = await supabase
+      .from(activeTagmeTable)
+      .delete()
+      .eq('unique_key', tgmKey);
+    if (error) {
+      console.error(`Error removing auto-synced item from ${activeTagmeTable}:`, error);
+      return;
+    }
+    setTagmeDbRows(prev => prev.filter(x => x.uniqueKey !== tgmKey));
+    setTagmeTransfers(prev => prev.filter((x: any) => x.uniqueKey !== tgmKey));
+    setStageUncompletedCounts(prev => {
+      const next = { ...prev, ['1535230545']: Math.max(0, (prev['1535230545'] || 0) - 1) };
+      try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+      return next;
+    });
+    notifyCoreCountsChanged(['1535230545']);
+  };
+
   const handleExecuteMerge = async () => {
     if (selectedForMerge.length === 0) return;
 
@@ -6420,7 +6624,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       isYoutubeTransfer: true,
       time: totalDurationStr !== '--:--' ? totalDurationStr : '',
       week: 'أسبوع 1',
-      isTagme3a: false,
+      isTagme3a: isMarag3atMode,
       delivered: false,
       thumbnailLink: '',
       youtubeLink: '',
@@ -6432,7 +6636,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     const targetTable = activeStageTableMap[stage.gid];
     if (!isDemo && targetTable) {
       try {
-        await supabase.from(targetTable).insert([{
+        const { error } = await supabase.from(targetTable).insert([{
           unique_key: uniqueKey,
           name: mergedItem.name,
           filing_name: mergedItem.filingName,
@@ -6441,7 +6645,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           subject: mergedItem.subject,
           branch: mergedItem.branch,
           op_sheet: mergedItem.opSheet,
-          is_tagme3a: false,
+          is_tagme3a: isMarag3atMode,
           delivered: false,
           thumbnail_link: '',
           time: mergedItem.time,
@@ -6451,8 +6655,24 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           updated_at: new Date().toISOString()
         }]);
 
-        if (activeGid === stage.gid) {
-          setStageDbRows(prev => [mergedItem, ...prev.filter(x => x.uniqueKey !== uniqueKey)]);
+        if (error) {
+          console.error('Error inserting merged lesson to Supabase stage table:', error);
+          if (isMarag3atMode) toast.error(`تعذر الحفظ في شيت ${stage.label}: ${error.message}`);
+        } else {
+          if (isMarag3atMode) {
+            lastStageUpdatedAtRef.current[stage.gid] = '';
+            setStageDbByGid(prevMap => {
+              const list = prevMap[stage.gid] || [];
+              const nextMap = { ...prevMap, [stage.gid]: [mergedItem, ...list.filter(x => x.uniqueKey !== uniqueKey)] };
+              try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+              return nextMap;
+            });
+            notifyCoreCountsChanged([stage.gid]);
+            await autoSyncItemToMarag3at(mergedItem, stage.label);
+            toast.success(`🚀📚 تم تجميع الدروس وإضافتها تلقائياً في شيت ${stage.label} + شيت المراجعات!`);
+          } else if (activeGid === stage.gid) {
+            setStageDbRows(prev => [mergedItem, ...prev.filter(x => x.uniqueKey !== uniqueKey)]);
+          }
         }
       } catch (err) {
         console.error('Error inserting merged lesson to Supabase stage table:', err);
@@ -6506,7 +6726,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       isYoutubeTransfer: true,
       time: itemDuration,
       week: 'أسبوع 1',
-      isTagme3a: false,
+      isTagme3a: isMarag3atMode,
       delivered: false,
       thumbnailLink: '',
       youtubeLink: '',
@@ -6518,7 +6738,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     if (!isDemo && targetTable) {
       try {
         if (isChecked) {
-          await supabase.from(targetTable).upsert([{
+          const { error } = await supabase.from(targetTable).upsert([{
             unique_key: uniqueKey,
             name: newItem.name,
             filing_name: newItem.filingName,
@@ -6527,7 +6747,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             subject: newItem.subject,
             branch: newItem.branch,
             op_sheet: newItem.opSheet,
-            is_tagme3a: false,
+            is_tagme3a: isMarag3atMode,
             delivered: false,
             thumbnail_link: '',
             time: newItem.time,
@@ -6537,12 +6757,36 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             updated_at: new Date().toISOString()
           }], { onConflict: 'unique_key' });
 
-          if (activeGid === stage.gid) {
+          if (error) {
+            console.error('Error upserting youtube transfer to stage table:', error);
+            if (isMarag3atMode) toast.error(`تعذر النقل إلى شيت ${stage.label}: ${error.message}`);
+          } else if (isMarag3atMode) {
+            lastStageUpdatedAtRef.current[stage.gid] = '';
+            setStageDbByGid(prevMap => {
+              const list = prevMap[stage.gid] || [];
+              const nextMap = { ...prevMap, [stage.gid]: [newItem, ...list.filter(x => x.uniqueKey !== uniqueKey)] };
+              try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+              return nextMap;
+            });
+            notifyCoreCountsChanged([stage.gid]);
+            await autoSyncItemToMarag3at(newItem, stage.label);
+            toast.success(`🚀📚 تم إضافة الدرس تلقائياً في شيت ${stage.label} + شيت المراجعات!`);
+          } else if (activeGid === stage.gid) {
             setStageDbRows(prev => [newItem, ...prev.filter(x => x.uniqueKey !== uniqueKey)]);
           }
         } else {
           await supabase.from(targetTable).delete().eq('unique_key', uniqueKey);
-          if (activeGid === stage.gid) {
+          if (isMarag3atMode) {
+            lastStageUpdatedAtRef.current[stage.gid] = '';
+            setStageDbByGid(prevMap => {
+              const list = prevMap[stage.gid] || [];
+              const nextMap = { ...prevMap, [stage.gid]: list.filter(x => x.uniqueKey !== uniqueKey) };
+              try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+              return nextMap;
+            });
+            notifyCoreCountsChanged([stage.gid]);
+            await removeAutoSyncedMarag3atItem(uniqueKey);
+          } else if (activeGid === stage.gid) {
             setStageDbRows(prev => prev.filter(x => x.uniqueKey !== uniqueKey));
           }
         }
@@ -7218,17 +7462,26 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       };
       const parseDate = (dStr: string) => {
         if (!dStr) return 0;
-        const parts = dStr.split('/');
+        const s = String(dStr).trim();
+        const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/);
+        if (isoMatch) {
+          const t = Date.parse(s);
+          if (!isNaN(t)) return t;
+          return new Date(parseInt(isoMatch[1], 10), parseInt(isoMatch[2], 10) - 1, parseInt(isoMatch[3], 10)).getTime();
+        }
+        const parts = s.split(/[\/\-]/);
         if (parts.length === 3) {
-          const month = parseInt(parts[0], 10);
-          const day = parseInt(parts[1], 10);
+          const p0 = parseInt(parts[0], 10);
+          const p1 = parseInt(parts[1], 10);
           let year = parseInt(parts[2], 10);
           if (year < 100) year += 2000;
-          if (!isNaN(month) && !isNaN(day) && !isNaN(year)) {
+          if (!isNaN(p0) && !isNaN(p1) && !isNaN(year)) {
+            const day = p1 > 12 ? p1 : p0;
+            const month = p1 > 12 ? p0 : p1;
             return new Date(year, month - 1, day).getTime();
           }
         }
-        const t = Date.parse(dStr);
+        const t = Date.parse(s);
         return isNaN(t) ? 0 : t;
       };
       const sorted = [...filtered];
@@ -7238,26 +7491,34 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         return sortOrder === 'asc' ? dateA - dateB : dateB - dateA;
       });
       return sorted;
-    } else if (sortBy === 'addedDate') { // New sorting logic for 'addedDate'
-      const parseDate = (dStr: string) => {
-        if (!dStr) return 0;
-        const parts = dStr.split('/');
+    } else if (sortBy === 'addedDate') { // Sort by added_at / created_at / addedDate
+      const parseAddedTs = (item: any) => {
+        const raw = item.addedAt || item.addedDate || item.createdAt || item.created_at || '';
+        if (!raw) return 0;
+        const s = String(raw).trim();
+        if (/^\d{4}-\d{1,2}-\d{1,2}/.test(s)) {
+          const t = Date.parse(s);
+          if (!isNaN(t)) return t;
+        }
+        const parts = s.split(/[\/\-]/);
         if (parts.length === 3) {
-          const month = parseInt(parts[0], 10);
-          const day = parseInt(parts[1], 10);
+          const p0 = parseInt(parts[0], 10);
+          const p1 = parseInt(parts[1], 10);
           let year = parseInt(parts[2], 10);
           if (year < 100) year += 2000;
-          if (!isNaN(month) && !isNaN(day) && !isNaN(year)) {
+          if (!isNaN(p0) && !isNaN(p1) && !isNaN(year)) {
+            const day = p1 > 12 ? p1 : p0;
+            const month = p1 > 12 ? p0 : p1;
             return new Date(year, month - 1, day).getTime();
           }
         }
-        const t = Date.parse(dStr);
+        const t = Date.parse(s);
         return isNaN(t) ? 0 : t;
       };
       const sorted = [...filtered];
       sorted.sort((a: any, b: any) => {
-        const dateA = parseDate(a.addedDate || '');
-        const dateB = parseDate(b.addedDate || '');
+        const dateA = parseAddedTs(a);
+        const dateB = parseAddedTs(b);
         return sortOrder === 'asc' ? dateA - dateB : dateB - dateA;
       });
       return sorted;
@@ -7309,10 +7570,10 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         <th className="px-3 py-4 text-center th-style"><ColFilter colKey="term" label="Term" /></th>
         <th className="px-3 py-4 text-center th-style"><ColFilter colKey="smartboard" label="Smartboard" /></th>
         <th className="px-3 py-4 text-center th-style"><ColFilter colKey="date" label="LINK BUNNY" /></th>
-        <th className="px-4 py-4 text-center th-style text-purple-400 font-bold">نشر يوتيوب</th>
+        <th className="px-4 py-4 text-center th-style text-purple-400 font-bold">{isMarag3atMode ? 'نشر اليوتيوب لوحدها' : 'نشر يوتيوب'}</th>
         <th className="px-4 py-4 text-center th-style text-purple-400 font-bold">
           <div className="flex items-center justify-center gap-1.5">
-            <span>{isMarag3atMode ? 'مراجعة 📚' : 'تجميعة 🔗'}</span>
+            <span>{isMarag3atMode ? 'مراجعة تتجمع 📚' : 'تجميعة 🔗'}</span>
             {selectedForMerge.length > 0 && (
               <span className="bg-purple-600 text-white text-[10px] px-1.5 py-0.5 rounded-full">{selectedForMerge.length}</span>
             )}
@@ -7366,6 +7627,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     );
     if (activeGid === '1939073164' && veViewMode === 'SIMPLE') return (
       <>
+        <th className="px-2 py-4 text-center th-style text-purple-400 font-bold whitespace-nowrap">أولوية</th>
         <th className="px-3 py-4 text-center th-style"><ColFilter colKey="branch" label="Branch" /></th>
         <th className="px-4 py-4 text-center th-style">code</th>
         <th className="px-8 py-4 text-right th-style">السكريبت</th>
@@ -7387,6 +7649,9 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     );
     if (['1436746012', '1939073164', '798246690'].includes(activeGid)) return ( // Shooting, Ve, Counter
       <>
+        {activeGid === '1939073164' && (
+          <th className="px-2 py-4 text-center th-style text-purple-400 font-bold whitespace-nowrap">أولوية</th>
+        )}
         <th className="px-4 py-4 text-center th-style"><ColFilter colKey="date" label="Date" /></th>
         <th className="px-3 py-4 text-center th-style"><ColFilter colKey="branch" label="Branch" /></th>
         <th className="px-3 py-4 text-center th-style"><ColFilter colKey="year" label="السنة" /></th>
@@ -7641,7 +7906,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     extraNames: uniqueExtraNames
   }), [uniqueBranches, uniqueYears, uniqueTypes, uniqueFormats, editorsList, uniqueExtraNames]);
 
-  const colSpan = isOperations ? 7 : isTagme3at ? (tagmeViewMode === 'SIMPLE' ? 8 : 13) : isStageTab ? 13 : activeGid === '0' ? 18 : activeGid === '1939073164' ? (veViewMode === 'SIMPLE' ? 17 : 22) : activeGid === '1436746012' ? 18 : activeGid === '798246690' ? 16 : 7;
+  const colSpan = isOperations ? 7 : isTagme3at ? (tagmeViewMode === 'SIMPLE' ? 8 : 13) : isStageTab ? 13 : activeGid === '0' ? 18 : activeGid === '1939073164' ? (veViewMode === 'SIMPLE' ? 18 : 23) : activeGid === '1436746012' ? 18 : activeGid === '798246690' ? 16 : 7;
 
   const effectiveLoading = isTagme3at 
     ? (isTagmeDbLoading && tagmeDbRows.length === 0)
@@ -7763,6 +8028,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               colorHex={stage.colorHex}
               colorful={colorfulTabs}
               lightMode={lightMode}
+              accentTheme={isMarag3atMode ? 'purple' : undefined}
+              marag3atSwipe={isMarag3atMode && stage.gid === '1535230545'}
               active={activeGid === stage.gid}
               badgeCount={STAGE_WITH_BADGE_MAP[stage.gid] ? stageUncompletedCounts[stage.gid] : undefined}
               inProgressCount={STAGE_WITH_BADGE_MAP[stage.gid] ? stageInProgressCounts[stage.gid] : undefined}
@@ -7788,9 +8055,11 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             <SidebarItem
               icon={Layers}
               label="مراجعات"
-              colorHex="#6366f1"
+              colorHex="#7c3aed"
               colorful={colorfulTabs}
               lightMode={lightMode}
+              accentTheme="purple"
+              marag3atSwipe={true}
               active={false}
               badgeCount={stageUncompletedCounts['marag3at_shortcut']}
               inProgressCount={stageInProgressCounts['marag3at_shortcut']}
@@ -7804,19 +8073,37 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           {(() => {
             if (isMarag3atMode) {
               return (
-                <div className="mt-2 mb-4 px-1 space-y-2">
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-indigo-500/15 border border-indigo-500/30">
-                    <span className="text-[11px] font-black text-indigo-300 arabic-text">📚 قسم المراجعات المستقل</span>
-                    <a
-                      href="/"
-                      onClick={(e) => { e.preventDefault(); navigateInApp('/'); }}
-                      className="text-[10px] font-bold text-white/80 hover:text-white bg-white/10 hover:bg-white/20 px-2 py-1 rounded-lg flex items-center gap-1 transition-all"
-                    >
-                      <span>الرئيسي</span>
-                      <ExternalLink size={10} />
-                    </a>
+                <div className="mt-2 mb-4 px-1 space-y-2 shrink-0">
+                  <div
+                    dir="rtl"
+                    className={`flex items-center justify-center gap-2 px-3 py-2 rounded-xl border shrink-0 ${
+                      lightMode
+                        ? 'bg-purple-500/12 border-purple-500/30 text-purple-700'
+                        : 'bg-purple-500/15 border-purple-400/30 text-purple-200'
+                    }`}
+                  >
+                    <span className="text-[11px] font-black arabic-text tracking-tight">📚 قسم المراجعات المستقل</span>
                   </div>
-                  <div className="px-2.5 py-1.5 rounded-xl bg-white/[0.02] border border-white/[0.05] flex items-center justify-between gap-1 text-[9px] text-muted-foreground select-none" dir="rtl">
+                  <button
+                    type="button"
+                    onClick={() => navigateInApp('/')}
+                    title="أرجع للتجميعات والريلز"
+                    dir="rtl"
+                    className={`w-full shrink-0 flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-black transition-all duration-200 cursor-pointer group ${
+                      lightMode
+                        ? 'bg-slate-900/[0.04] hover:bg-purple-500/10 border-slate-900/15 hover:border-purple-500/45 text-slate-800 hover:text-purple-900 shadow-sm'
+                        : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/15 hover:border-purple-400/50 text-white/95 hover:text-white shadow-sm hover:shadow-[0_0_16px_rgba(168,85,247,0.22)]'
+                    }`}
+                  >
+                    <Undo2
+                      size={14}
+                      className={`shrink-0 transition-transform duration-200 group-hover:-translate-x-0.5 ${
+                        lightMode ? 'text-purple-600' : 'text-purple-300 group-hover:text-white'
+                      }`}
+                    />
+                    <span className="arabic-text">أرجع للتجميعات والريلز</span>
+                  </button>
+                  <div className="px-2.5 py-1.5 rounded-xl bg-white/[0.02] border border-white/[0.05] flex items-center justify-between gap-1 text-[9px] text-muted-foreground select-none shrink-0" dir="rtl">
                     <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" /><span className="text-rose-300 font-bold">انتظار</span></div>
                     <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" /><span className="text-orange-300 font-bold">قيد العمل</span></div>
                     <div className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" /><span className="text-amber-300 font-bold">نواقص</span></div>
@@ -7923,6 +8210,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 colorHex={stage.colorHex}
                 colorful={colorfulTabs}
                 lightMode={lightMode}
+                accentTheme={isMarag3atMode ? 'purple' : undefined}
                 active={activeGid === stage.gid}
                 badgeCount={stage.gid === 'reels-calendar' ? (todayCalendarScriptsCount > 0 ? todayCalendarScriptsCount : undefined) : (STAGE_WITH_BADGE_MAP[stage.gid] ? stageUncompletedCounts[stage.gid] : undefined)}
                 badgeTitle={stage.gid === 'reels-calendar' ? `${todayCalendarScriptsCount} مواعيد تصوير مسجلة لليوم 🎬📅` : undefined}
@@ -10147,6 +10435,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             pageLabel={String(activeLabel || '').replace(/مراجعات\s+مراجعات/g, 'مراجعات')}
             userRole={profile?.role}
             userName={profile?.name || profile?.email}
+            allowMultiple={isMarag3atMode}
           />
 
           {/* Main Content View (Home vs OP 27 vs Table vs Analytics) */}
@@ -10178,6 +10467,142 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             <Op27View
               youtubeItems={youtubeItems}
               isMarag3atMode={isMarag3atMode}
+              marag3atKeys={new Set([
+                ...(tagmeDbRows || []).map((r: any) => r.uniqueKey).filter(Boolean),
+                ...(tagmeTransfers || []).map((r: any) => r.uniqueKey).filter(Boolean),
+              ])}
+              onSendToMarag3at={async (taskItem: any, isAdd: boolean) => {
+                const targetStage = getTargetStage26(taskItem);
+                const rawKey = 'yt-op27-' + taskItem.id;
+                const uniqueKey = 'tgm-' + rawKey;
+                const targetStageTable = activeStageTableMap[targetStage.gid];
+
+                let itemDuration = '';
+                try {
+                  if (taskItem.bunnyVideoId && taskItem.bunnyLibraryId) {
+                    const url = `https://video.bunnycdn.com/play/${taskItem.bunnyLibraryId}/${taskItem.bunnyVideoId}`;
+                    itemDuration = localStorage.getItem(`dur_${url}`) || localStorage.getItem(`dur_${taskItem.bunnyVideoId}`) || '';
+                  }
+                } catch {}
+                if (itemDuration === '0:00:00' || itemDuration === '00:00') itemDuration = '';
+
+                const nowIso = new Date().toISOString();
+                const displayName = `[يوتيوب] ${taskItem.name || taskItem.fullName}`;
+                const filingName = taskItem.fullName || taskItem.name || '---';
+                const itemDate = taskItem.dueDate || taskItem.startDate || nowIso.split('T')[0];
+
+                if (!isDemo) {
+                  if (targetStageTable) {
+                    const { error: stageErr } = await supabase
+                      .from(targetStageTable)
+                      .update({ is_tagme3a: isAdd, updated_at: nowIso })
+                      .eq('unique_key', rawKey);
+                    if (stageErr) {
+                      console.error(`Error updating is_tagme3a in ${targetStageTable}:`, stageErr);
+                    } else {
+                      lastStageUpdatedAtRef.current[targetStage.gid] = '';
+                      setStageDbByGid(prevMap => {
+                        const list = prevMap[targetStage.gid] || [];
+                        if (!list.length) return prevMap;
+                        const nextMap = {
+                          ...prevMap,
+                          [targetStage.gid]: list.map((x: any) =>
+                            x.uniqueKey === rawKey ? { ...x, isTagme3a: isAdd, updatedAt: nowIso } : x
+                          ),
+                        };
+                        try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+                        return nextMap;
+                      });
+                      notifyCoreCountsChanged([targetStage.gid]);
+                    }
+                  }
+
+                  if (isAdd) {
+                    const dbRecord = {
+                      unique_key: uniqueKey,
+                      name: displayName,
+                      filing_name: filingName,
+                      op_sheet: targetStage.label,
+                      branch: '',
+                      date: itemDate,
+                      notes_marketing: '',
+                      editor: 'غير محدد',
+                      notes_editors: '',
+                      done: false,
+                      priority: false,
+                      cancel: false,
+                      thumbnail_link: '',
+                      time: itemDuration,
+                      youtube_link: '',
+                      uploaded: false,
+                      is_transfer: true,
+                      created_at: nowIso,
+                      updated_at: nowIso,
+                    };
+                    const { error } = await supabase
+                      .from(activeTagmeTable)
+                      .upsert(dbRecord, { onConflict: 'unique_key' });
+                    if (error) {
+                      console.error(`Error upserting ${activeTagmeTable} from Op27:`, error);
+                      toast.error(`تعذر الإضافة للمراجعات: ${error.message}`);
+                      return;
+                    }
+                    const mappedTagme = {
+                      uniqueKey,
+                      id: uniqueKey,
+                      name: dbRecord.name,
+                      filingName: dbRecord.filing_name,
+                      opSheet: dbRecord.op_sheet,
+                      branch: '',
+                      date: dbRecord.date,
+                      notesMarketing: '',
+                      editor: 'غير محدد',
+                      notesEditors: '',
+                      done: false,
+                      priority: false,
+                      cancel: false,
+                      thumbnailLink: '',
+                      time: dbRecord.time,
+                      youtubeLink: '',
+                      uploaded: false,
+                      isTransfer: true,
+                      createdAt: nowIso,
+                      updatedAt: nowIso,
+                    };
+                    setTagmeDbRows(prev => [mappedTagme, ...prev.filter(x => x.uniqueKey !== uniqueKey)]);
+                    setTagmeTransfers(prev => [
+                      { ...mappedTagme, isTagmeTransfer: true },
+                      ...prev.filter((x: any) => x.uniqueKey !== uniqueKey),
+                    ]);
+                    setStageUncompletedCounts(prev => {
+                      const next = { ...prev, ['1535230545']: (prev['1535230545'] || 0) + 1 };
+                      try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+                      return next;
+                    });
+                    notifyCoreCountsChanged(['1535230545']);
+                    toast.success(`📚 تم إضافة الدرس إلى شيت المراجعات (${targetStage.label})!`);
+                  } else {
+                    const { error } = await supabase
+                      .from(activeTagmeTable)
+                      .delete()
+                      .eq('unique_key', uniqueKey);
+                    if (error) {
+                      console.error(`Error deleting from ${activeTagmeTable}:`, error);
+                      toast.error(`تعذر الإزالة من المراجعات: ${error.message}`);
+                      return;
+                    }
+                    setTagmeDbRows(prev => prev.filter(x => x.uniqueKey !== uniqueKey));
+                    setTagmeTransfers(prev => prev.filter((x: any) => x.uniqueKey !== uniqueKey));
+                    setStageUncompletedCounts(prev => {
+                      const next = { ...prev, ['1535230545']: Math.max(0, (prev['1535230545'] || 0) - 1) };
+                      try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+                      return next;
+                    });
+                    notifyCoreCountsChanged(['1535230545']);
+                    toast.info(`↩️ تم إزالة الدرس من شيت المراجعات`);
+                  }
+                }
+              }}
               onNavigateToStage={(gid, label, uniqueKey) => {
                 setActiveGid(gid);
                 setActiveLabel(label);
@@ -10198,31 +10623,57 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 }
               }}
               onExecuteMergeToStage={async (mergedItem, targetStageGid, combinedNames) => {
+                const effectiveMergedItem = isMarag3atMode
+                  ? { ...mergedItem, isTagme3a: true }
+                  : mergedItem;
+
                 // 1. Insert to Supabase stage table
                 const targetTable = activeStageTableMap[targetStageGid];
                 if (!isDemo && targetTable) {
                   try {
-                    await supabase.from(targetTable).insert([{
-                      unique_key: mergedItem.uniqueKey,
-                      name: mergedItem.name,
-                      filing_name: mergedItem.filingName,
-                      week: mergedItem.week,
-                      date: mergedItem.date,
-                      subject: mergedItem.subject,
-                      branch: mergedItem.branch,
-                      op_sheet: mergedItem.opSheet,
-                      is_tagme3a: false,
+                    const { error } = await supabase.from(targetTable).insert([{
+                      unique_key: effectiveMergedItem.uniqueKey,
+                      name: effectiveMergedItem.name,
+                      filing_name: effectiveMergedItem.filingName,
+                      week: effectiveMergedItem.week,
+                      date: effectiveMergedItem.date,
+                      subject: effectiveMergedItem.subject,
+                      branch: effectiveMergedItem.branch,
+                      op_sheet: effectiveMergedItem.opSheet,
+                      is_tagme3a: isMarag3atMode,
                       delivered: false,
                       thumbnail_link: '',
-                      time: mergedItem.time,
+                      time: effectiveMergedItem.time,
                       youtube_link: '',
                       uploaded: false,
                       created_at: new Date().toISOString(),
                       updated_at: new Date().toISOString()
                     }]);
-
-                    if (activeGid === targetStageGid) {
-                      setStageDbRows(prev => [mergedItem, ...prev.filter(x => x.uniqueKey !== mergedItem.uniqueKey)]);
+                    if (error) {
+                      console.error('Error inserting merged item to stage:', error);
+                      toast.error(`تعذر الحفظ في شيت المرحلة: ${error.message}`);
+                    } else {
+                      lastStageUpdatedAtRef.current[targetStageGid] = '';
+                      setStageDbByGid(prevMap => {
+                        const list = prevMap[targetStageGid] || [];
+                        const nextMap = {
+                          ...prevMap,
+                          [targetStageGid]: [effectiveMergedItem, ...list.filter(x => x.uniqueKey !== effectiveMergedItem.uniqueKey)]
+                        };
+                        try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+                        return nextMap;
+                      });
+                      if (!isMarag3atMode) {
+                        setStageUncompletedCounts(prev => {
+                          const next = { ...prev, [targetStageGid]: (prev[targetStageGid] || 0) + 1 };
+                          try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+                          return next;
+                        });
+                      }
+                      notifyCoreCountsChanged([targetStageGid]);
+                      if (isMarag3atMode) {
+                        await autoSyncItemToMarag3at(effectiveMergedItem, effectiveMergedItem.val || '');
+                      }
                     }
                   } catch (err) {
                     console.error('Error inserting merged item to stage:', err);
@@ -10232,13 +10683,17 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 // 2. Add to youtubeItems state and localStorage
                 setYoutubeItems((prev: any) => {
                   const list = prev[targetStageGid] || [];
-                  const updated = [mergedItem, ...list];
+                  const updated = [effectiveMergedItem, ...list];
                   const map = { ...prev, [targetStageGid]: updated };
-                  syncState('youtube_transfers', map, mergedItem.uniqueKey, combinedNames, 'youtube_merge', `🎬 تم دمج دروس OP 26/27 ليوتيوب`);
+                  syncState('youtube_transfers', map, effectiveMergedItem.uniqueKey, combinedNames, 'youtube_merge', `🎬 تم دمج دروس OP 26/27 ليوتيوب`);
                   return map;
                 });
 
-                toast.success(`🚀 تم تجميع الدروس وتحويلها بنجاح لمرحلة ${mergedItem.val || ''}!`);
+                if (isMarag3atMode) {
+                  toast.success(`🚀📚 تم تجميع الدروس وإضافتها تلقائياً في شيت ${effectiveMergedItem.val || ''} + شيت المراجعات!`);
+                } else {
+                  toast.success(`🚀 تم تجميع الدروس وتحويلها بنجاح لمرحلة ${effectiveMergedItem.val || ''}!`);
+                }
               }}
               onExecuteSingleTransfer={async (taskItem: any, isAdd: boolean) => {
                 const targetStage = getTargetStage26(taskItem);
@@ -10274,7 +10729,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                     isYoutubeTransfer: true,
                     time: itemDuration,
                     week: 'أسبوع 1',
-                    isTagme3a: false,
+                    isTagme3a: isMarag3atMode,
                     delivered: false,
                     thumbnailLink: '',
                     youtubeLink: '',
@@ -10286,7 +10741,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                   // 1. Insert/Upsert to Supabase stage table
                   if (!isDemo && targetTable) {
                     try {
-                      await supabase.from(targetTable).upsert([{
+                      const { error } = await supabase.from(targetTable).upsert([{
                         unique_key: uniqueKey,
                         name: transferredItem.name,
                         filing_name: transferredItem.filingName,
@@ -10295,7 +10750,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                         subject: transferredItem.subject,
                         branch: transferredItem.branch,
                         op_sheet: transferredItem.opSheet,
-                        is_tagme3a: false,
+                        is_tagme3a: isMarag3atMode,
                         delivered: false,
                         thumbnail_link: '',
                         time: transferredItem.time,
@@ -10305,8 +10760,32 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                         updated_at: new Date().toISOString()
                       }], { onConflict: 'unique_key' });
 
-                      if (activeGid === targetStage.gid) {
-                        setStageDbRows(prev => [transferredItem, ...prev.filter(x => x.uniqueKey !== uniqueKey)]);
+                      if (error) {
+                        console.error(`Error inserting single transfer to ${targetTable}:`, error);
+                        toast.error(`تعذر نقل الدرس إلى ${targetStage.label}: ${error.message}`);
+                        return;
+                      }
+
+                      lastStageUpdatedAtRef.current[targetStage.gid] = '';
+                      setStageDbByGid(prevMap => {
+                        const list = prevMap[targetStage.gid] || [];
+                        const nextMap = {
+                          ...prevMap,
+                          [targetStage.gid]: [transferredItem, ...list.filter(x => x.uniqueKey !== uniqueKey)]
+                        };
+                        try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+                        return nextMap;
+                      });
+                      if (!isMarag3atMode) {
+                        setStageUncompletedCounts(prev => {
+                          const next = { ...prev, [targetStage.gid]: (prev[targetStage.gid] || 0) + 1 };
+                          try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+                          return next;
+                        });
+                      }
+                      notifyCoreCountsChanged([targetStage.gid]);
+                      if (isMarag3atMode) {
+                        await autoSyncItemToMarag3at(transferredItem, targetStage.label);
                       }
                     } catch (err) {
                       console.error('Error inserting single transfer to stage:', err);
@@ -10333,14 +10812,39 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                     setActiveToast(prev => prev?.uniqueKey === uniqueKey ? null : prev);
                   }, 8000);
 
-                  toast.success(`🚀 تم وضع الدرس في شيت ${targetStage.label}!`);
+                  if (isMarag3atMode) {
+                    toast.success(`🚀📚 تم وضع الدرس تلقائياً في شيت ${targetStage.label} + شيت المراجعات!`);
+                  } else {
+                    toast.success(`🚀 تم وضع الدرس في شيت ${targetStage.label}!`);
+                  }
                 } else {
                   // REMOVE / UNCHECK
                   if (!isDemo && targetTable) {
                     try {
-                      await supabase.from(targetTable).delete().eq('unique_key', uniqueKey);
-                      if (activeGid === targetStage.gid) {
-                        setStageDbRows(prev => prev.filter(x => x.uniqueKey !== uniqueKey));
+                      const { error } = await supabase.from(targetTable).delete().eq('unique_key', uniqueKey);
+                      if (error) {
+                        console.error(`Error deleting single transfer from ${targetTable}:`, error);
+                        toast.error(`تعذر حذف الدرس من ${targetStage.label}: ${error.message}`);
+                        return;
+                      }
+                      lastStageUpdatedAtRef.current[targetStage.gid] = '';
+                      setStageDbByGid(prevMap => {
+                        const list = prevMap[targetStage.gid] || [];
+                        const nextMap = {
+                          ...prevMap,
+                          [targetStage.gid]: list.filter(x => x.uniqueKey !== uniqueKey)
+                        };
+                        try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+                        return nextMap;
+                      });
+                      setStageUncompletedCounts(prev => {
+                        const next = { ...prev, [targetStage.gid]: Math.max(0, (prev[targetStage.gid] || 0) - 1) };
+                        try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+                        return next;
+                      });
+                      notifyCoreCountsChanged([targetStage.gid]);
+                      if (isMarag3atMode) {
+                        await removeAutoSyncedMarag3atItem(uniqueKey);
                       }
                     } catch (err) {
                       console.error('Error deleting single transfer from stage:', err);
@@ -10891,7 +11395,15 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                           (item.id && subscribedSet.has(String(item.id).toLowerCase())) ||
                           (item.uniqueKey && subscribedSet.has(String(item.uniqueKey).toLowerCase()))
                         );
-                        return <ShootingRow key={item.code || item.id || item.uniqueKey || idx} item={item} index={idx} activeGid={activeGid} onToggleFilmed={handleFilmedToggle} onToggleEditCheck={handleToggleEditCheck} loadingFilmedCode={loadingFilmedCode} onUpdateShootingRow={handleUpdateShootingRow} liveData={liveData} allReelsCodes={allReelsCodesSet} sequenceRegistry={sequenceRegistry} optionsLists={reelsOptionsLists} autofillDrag={autofillDrag} setAutofillDrag={setAutofillDrag} onApplyAutofill={handleApplyAutofill} activeCell={activeCell} setActiveCell={setActiveCell} toast={toast} isSubscribed={isSubscribed} onToggleSubscribe={toggleSubscribe} isSimple={activeGid === '1939073164' && veViewMode === 'SIMPLE'} publishedTasks={publishedTasks} sharedLinks={sharedLinks} onTogglePublish={handleTogglePublish} onUpdateSharedLink={handleUpdateSharedLink} noteAuthors={noteAuthors} />;
+                        const nowDate = new Date();
+                        const todayStr = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+                        const todayDayIdx = nowDate.getDay();
+                        const todayVePriorityLimit = Number(veDailyLimits[todayDayIdx] ?? DEFAULT_VE_DAILY_LIMITS[todayDayIdx] ?? 3);
+                        const veAllRows = reelsDbByGid['1939073164'] || [];
+                        const todayVePriorityCount = activeGid === '1939073164'
+                          ? veAllRows.filter((r: any) => Boolean(r.priority) && (r.priorityDate === todayStr || (!r.priorityDate && !r.done && !r.canceled))).length
+                          : 0;
+                        return <ShootingRow key={item.code || item.id || item.uniqueKey || idx} item={item} index={idx} activeGid={activeGid} onToggleFilmed={handleFilmedToggle} onToggleEditCheck={handleToggleEditCheck} loadingFilmedCode={loadingFilmedCode} onUpdateShootingRow={handleUpdateShootingRow} liveData={liveData} allReelsCodes={allReelsCodesSet} sequenceRegistry={sequenceRegistry} optionsLists={reelsOptionsLists} autofillDrag={autofillDrag} setAutofillDrag={setAutofillDrag} onApplyAutofill={handleApplyAutofill} activeCell={activeCell} setActiveCell={setActiveCell} toast={toast} isSubscribed={isSubscribed} onToggleSubscribe={toggleSubscribe} isSimple={activeGid === '1939073164' && veViewMode === 'SIMPLE'} publishedTasks={publishedTasks} sharedLinks={sharedLinks} onTogglePublish={handleTogglePublish} onUpdateSharedLink={handleUpdateSharedLink} noteAuthors={noteAuthors} canSetVePriority={todayVePriorityCount < todayVePriorityLimit} todayVePriorityCount={todayVePriorityCount} todayVePriorityLimit={todayVePriorityLimit} onVePriorityLimitBlocked={(blockedItem: any) => setVePriorityLimitModal({ isOpen: true, count: todayVePriorityCount, limit: todayVePriorityLimit, dayName: ARABIC_DAY_NAMES[todayDayIdx] || '', pendingItem: blockedItem })} />;
                       }
                       return <StageRow key={idx} item={item} index={idx} tagmeTransfers={tagmeTransfers} onTagmeToggle={handleTagmeToggle} activeLabel={activeLabel} isGlowing={isGlowing} onUpdateDate={handleUpdateDate} onUpdateWeek={handleUpdateWeek} onUpdateThumbnailLink={handleUpdateThumbnailLink} onUpdateTime={handleUpdateTime} onUpdateYoutubeLink={handleUpdateYoutubeLink} onUpdateUploaded={handleUpdateUploaded} onToggleDelivered={handleToggleDelivered} onDeleteRow={handleDeleteStageRow} />;
                     }) : (
@@ -11244,6 +11756,100 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               </motion.div>
             </motion.div>
           )}
+        </AnimatePresence>
+
+        {/* VE Daily Priority Limit Modal */}
+        <AnimatePresence>
+          {vePriorityLimitModal && vePriorityLimitModal.isOpen && (() => {
+            const isVePriorityOverrideAllowed =
+              profile?.role === 'admin' ||
+              String(profile?.name || '').toLowerCase().includes('ziad emad') ||
+              String(profile?.email || '').toLowerCase().includes('ziad');
+            return (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[610] flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+                onClick={() => setVePriorityLimitModal(null)}
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.9, y: 25 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.9, y: 25 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="bg-[#0e121a] border-2 border-purple-500/50 rounded-3xl p-7 max-w-md w-full text-center shadow-[0_0_90px_rgba(147,51,234,0.4)] relative overflow-hidden"
+                  dir="rtl"
+                >
+                  <div className="w-16 h-16 rounded-3xl bg-purple-500/20 border border-purple-400/40 text-purple-300 flex items-center justify-center mx-auto mb-4 shadow-[0_0_24px_rgba(147,51,234,0.45)]">
+                    <AlertCircle size={36} />
+                  </div>
+                  <h3 className="text-xl font-black text-white arabic-text mb-2 leading-snug">
+                    في ({vePriorityLimitModal.count} ريلز) أولوية اتطلب النهارده
+                  </h3>
+                  <p className="text-base font-bold text-purple-200 arabic-text mb-5 leading-relaxed">
+                    تواصل مع السينيور الخاص بالماركتينج
+                  </p>
+                  <div className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-2xl bg-purple-500/15 border border-purple-400/30 text-purple-200 mb-6 font-bold text-xs arabic-text">
+                    <span>الحد اليومي ليوم {vePriorityLimitModal.dayName}: {vePriorityLimitModal.limit} ريلز</span>
+                  </div>
+                  <div className="flex flex-col gap-2.5">
+                    {isVePriorityOverrideAllowed && vePriorityLimitModal.pendingItem && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const pending = vePriorityLimitModal.pendingItem;
+                          const rowCode = pending.code || pending.id;
+                          setVePriorityLimitModal(null);
+                          if (!rowCode) return;
+                          const now = new Date();
+                          const todayYYYYMMDD = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                          const rowData = [
+                            pending.date || '',
+                            pending.branch || '',
+                            pending.year || '',
+                            pending.teacher || '',
+                            pending.extraName || '',
+                            rowCode,
+                            pending.script || '',
+                            pending.type || '',
+                            pending.format || '',
+                            pending.filmed ? 'TRUE' : 'FALSE',
+                            pending.filmingDate || '',
+                            pending.by || '',
+                            pending.storage || '',
+                            pending.notes || '',
+                            pending.driveRaw || '',
+                            pending.editorCol || '',
+                            pending.done ? 'TRUE' : 'FALSE',
+                            pending.driveFinal || '',
+                            pending.canceled ? 'TRUE' : 'FALSE',
+                            pending.missingDetails ? 'TRUE' : 'FALSE',
+                            pending.editorNotes || '',
+                            undefined,
+                            true,
+                            todayYYYYMMDD,
+                          ];
+                          await handleUpdateShootingRow(rowCode, rowData, undefined, ['priority', 'priorityDate']);
+                          if (toast?.success) toast.success('تم تجاوز الحد وتفعيل الأولوية للريل ⚡');
+                        }}
+                        className="w-full py-3 bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 text-white font-black rounded-2xl shadow-lg shadow-purple-600/30 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer text-sm arabic-text"
+                      >
+                        تجاوز الحد وتفعيل الأولوية (أدمن)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setVePriorityLimitModal(null)}
+                      className="w-full py-3 bg-white/10 hover:bg-white/15 border border-white/15 text-white font-black rounded-2xl transition-all hover:scale-[1.01] active:scale-95 cursor-pointer text-sm arabic-text"
+                    >
+                      حسناً / إغلاق
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            );
+          })()}
         </AnimatePresence>
 
         {/* Feedback & Bug Report Modal */}

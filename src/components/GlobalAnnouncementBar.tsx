@@ -1,15 +1,17 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Megaphone, 
-  AlertTriangle, 
-  Info, 
-  CheckCircle2, 
-  Edit3, 
-  Trash2, 
-  Plus, 
-  ChevronDown, 
-  ChevronUp, 
+import {
+  Megaphone,
+  AlertTriangle,
+  Info,
+  CheckCircle2,
+  Edit3,
+  Trash2,
+  Plus,
+  ChevronDown,
+  ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   X,
   Sparkles,
   Radio,
@@ -23,19 +25,37 @@ import {
   Check,
   Lightbulb,
   MessageSquare,
-  MessageSquarePlus,
   Send,
   HelpCircle,
   Image as ImageIcon,
   Upload,
   Maximize2,
-  ExternalLink
+  ExternalLink,
+  Eye,
+  ArrowUp,
+  ArrowDown,
+  Link2,
+  Clock,
+  Loader2,
+  Pause
 } from 'lucide-react';
-import type { GlobalAnnouncement, AnnouncementColor, PollOption, PollData, QaData, SuggestionEntry } from '../lib/announcements';
-import { 
-  getGlobalAnnouncement, 
-  saveGlobalAnnouncement, 
+import type {
+  GlobalAnnouncement,
+  AnnouncementColor,
+  AnnouncementMediaItem,
+  AnnouncementViewEntry,
+  PollOption,
+  PollData,
+  QaData,
+  SuggestionEntry
+} from '../lib/announcements';
+import {
+  getGlobalAnnouncements,
+  saveGlobalAnnouncements,
   deleteGlobalAnnouncement,
+  uploadAnnouncementMedia,
+  recordAnnouncementView,
+  getAnnouncementViewsMap,
   castPollVote,
   resetPollVotes,
   submitBroadcastSuggestion,
@@ -143,6 +163,192 @@ const COLOR_CONFIGS: Record<AnnouncementColor, ColorConfig> = {
   }
 };
 
+// ─── Auto-playing Looping Media Carousel (1 image/GIF or 2+ Slideshow) ────────
+interface MediaCarouselProps {
+  media: AnnouncementMediaItem[];
+  slideIntervalSec?: number;
+  accentHex?: string;
+  onOpenLightbox: (media: AnnouncementMediaItem[], startIndex: number) => void;
+  compact?: boolean;
+}
+
+const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
+  media,
+  slideIntervalSec = 5,
+  accentHex = '#a855f7',
+  onOpenLightbox,
+  compact = false
+}) => {
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+
+  const count = media.length;
+  const safeIndex = count > 0 ? currentIndex % count : 0;
+
+  // Reset index when media list shrinks
+  useEffect(() => {
+    if (currentIndex >= count && count > 0) {
+      setCurrentIndex(0);
+    }
+  }, [count, currentIndex]);
+
+  // Auto-advance looping timer when 2+ slides and not paused
+  useEffect(() => {
+    if (count < 2 || isPaused) return;
+    const ms = Math.max(2, slideIntervalSec || 5) * 1000;
+    const timer = window.setInterval(() => {
+      setCurrentIndex(prev => (prev + 1) % count);
+    }, ms);
+    return () => window.clearInterval(timer);
+  }, [count, isPaused, slideIntervalSec]);
+
+  if (count === 0) return null;
+
+  const currentItem = media[safeIndex];
+  const maxHeightClass = compact ? 'max-h-[180px]' : 'max-h-[380px]';
+
+  // Single image / GIF
+  if (count === 1) {
+    return (
+      <div className="relative group inline-block max-w-2xl rounded-2xl overflow-hidden border border-white/15 bg-black/40 shadow-2xl">
+        <img
+          src={currentItem.url}
+          alt={currentItem.caption || 'مرفق الإعلان'}
+          onClick={() => onOpenLightbox(media, 0)}
+          className={`${maxHeightClass} w-auto max-w-full rounded-2xl object-contain cursor-pointer hover:scale-[1.01] hover:brightness-105 transition-all`}
+        />
+        {currentItem.caption && (
+          <div className="px-3.5 py-2 bg-black/75 border-t border-white/10 text-xs text-white/90 font-medium text-center">
+            {currentItem.caption}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => onOpenLightbox(media, 0)}
+          className="absolute bottom-3 left-3 bg-black/80 hover:bg-black text-white px-3 py-1.5 rounded-xl border border-white/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 text-xs font-bold cursor-pointer shadow-lg"
+        >
+          <Maximize2 size={13} />
+          <span>تكبير</span>
+        </button>
+      </div>
+    );
+  }
+
+  // 2+ images / GIFs: Auto-playing looping carousel
+  const goPrev = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setCurrentIndex(prev => (prev - 1 + count) % count);
+  };
+
+  const goNext = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setCurrentIndex(prev => (prev + 1) % count);
+  };
+
+  return (
+    <div
+      className="relative group w-full max-w-2xl rounded-2xl overflow-hidden border border-white/15 bg-black/50 shadow-2xl select-none"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+    >
+      {/* Top badges: slide counter + pause indicator */}
+      <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5">
+        <span className="px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[11px] font-black text-white font-mono shadow-md">
+          {safeIndex + 1} / {count}
+        </span>
+        {isPaused && (
+          <span className="px-2 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[10px] font-bold text-amber-300 flex items-center gap-1">
+            <Pause size={10} />
+            <span>متوقف مؤقتاً</span>
+          </span>
+        )}
+      </div>
+
+      {/* Expand button */}
+      <button
+        type="button"
+        onClick={() => onOpenLightbox(media, safeIndex)}
+        className="absolute top-3 right-3 z-20 bg-black/75 hover:bg-black text-white p-2 rounded-xl border border-white/20 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shadow-lg"
+        title="عرض بالحجم الكامل"
+      >
+        <Maximize2 size={14} />
+      </button>
+
+      {/* Slide Stage */}
+      <div
+        onClick={() => onOpenLightbox(media, safeIndex)}
+        className="relative flex items-center justify-center min-h-[180px] bg-black/40 cursor-pointer overflow-hidden"
+      >
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={`${safeIndex}-${currentItem.url}`}
+            initial={{ opacity: 0, x: 24, scale: 0.985 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -24, scale: 0.985 }}
+            transition={{ duration: 0.32, ease: 'easeInOut' }}
+            className="w-full flex items-center justify-center"
+          >
+            <img
+              src={currentItem.url}
+              alt={currentItem.caption || `شريحة ${safeIndex + 1}`}
+              className={`${maxHeightClass} w-auto max-w-full object-contain mx-auto`}
+            />
+          </motion.div>
+        </AnimatePresence>
+      </div>
+
+      {/* Prev / Next Controls */}
+      <button
+        type="button"
+        onClick={goPrev}
+        className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/70 hover:bg-black/90 text-white border border-white/20 flex items-center justify-center transition-all opacity-80 group-hover:opacity-100 hover:scale-105 cursor-pointer shadow-lg"
+        title="الشريحة السابقة"
+      >
+        <ChevronRight size={18} />
+      </button>
+      <button
+        type="button"
+        onClick={goNext}
+        className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/70 hover:bg-black/90 text-white border border-white/20 flex items-center justify-center transition-all opacity-80 group-hover:opacity-100 hover:scale-105 cursor-pointer shadow-lg"
+        title="الشريحة التالية"
+      >
+        <ChevronLeft size={18} />
+      </button>
+
+      {/* Caption & Dot Indicators */}
+      <div className="px-4 py-2.5 bg-black/70 backdrop-blur-md border-t border-white/10 flex flex-col items-center gap-2">
+        {currentItem.caption && (
+          <p className="text-xs text-white/90 font-medium text-center leading-relaxed">
+            {currentItem.caption}
+          </p>
+        )}
+        <div className="flex items-center justify-center gap-1.5">
+          {media.map((_, idx) => {
+            const active = idx === safeIndex;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCurrentIndex(idx);
+                }}
+                aria-label={`الانتقال إلى الشريحة ${idx + 1}`}
+                className="h-2 rounded-full transition-all duration-300 cursor-pointer"
+                style={{
+                  width: active ? 22 : 8,
+                  backgroundColor: active ? accentHex : 'rgba(255,255,255,0.28)'
+                }}
+              />
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ─── Main Component ───────────────────────────────────────────────────────────
 export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
   userRole,
   userName = 'المانجر'
@@ -151,30 +357,58 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
   const currentUserId = profile?.id || user?.id || profile?.email || profile?.name || userName || 'anon';
   const currentUserName = profile?.name || profile?.email || userName || 'مستخدم';
 
-  const [announcement, setAnnouncement] = useState<GlobalAnnouncement | null>(null);
+  const isAdmin = userRole === 'admin';
+  const canManage = userRole === 'admin' || userRole === 'manager';
+
+  const [announcements, setAnnouncements] = useState<GlobalAnnouncement[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [isEditing, setIsEditing] = useState<boolean>(false);
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+
+  // Per-announcement collapsed state
+  const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>(() => {
     try {
-      return localStorage.getItem('global_announcement_collapsed') === 'true';
-    } catch {
-      return false;
-    }
+      const saved = localStorage.getItem('global_announcements_collapsed_map');
+      if (saved) return JSON.parse(saved);
+      const legacy = localStorage.getItem('global_announcement_collapsed');
+      if (legacy === 'true') return { __global__: true };
+    } catch {}
+    return {};
   });
 
-  // State to toggle seeing results before voting
-  const [showResultsOverride, setShowResultsOverride] = useState<boolean>(false);
-  const [isVoting, setIsVoting] = useState<boolean>(false);
-  const [showVotersModal, setShowVotersModal] = useState<boolean>(false);
+  // Per-announcement poll / QA interactive states
+  const [showResultsMap, setShowResultsMap] = useState<Record<string, boolean>>({});
+  const [votingId, setVotingId] = useState<string | null>(null);
+  const [votersModalAnnId, setVotersModalAnnId] = useState<string | null>(null);
 
-  // Edit Modal form state
+  const [suggestionInputMap, setSuggestionInputMap] = useState<Record<string, string>>({});
+  const [anonMap, setAnonMap] = useState<Record<string, boolean>>({});
+  const [submittingSugId, setSubmittingSugId] = useState<string | null>(null);
+  const [suggestionsModalAnnId, setSuggestionsModalAnnId] = useState<string | null>(null);
+  const [loadedSuggestions, setLoadedSuggestions] = useState<SuggestionEntry[]>([]);
+  const [isLoadingSuggestions, setIsLoadingSuggestions] = useState<boolean>(false);
+
+  // Admin-only Views Counter state (ONLY populated when userRole === 'admin')
+  const [viewsMap, setViewsMap] = useState<Record<string, AnnouncementViewEntry[]>>({});
+  const [viewersModalAnnId, setViewersModalAnnId] = useState<string | null>(null);
+  const recordedViewsRef = useRef<Set<string>>(new Set());
+
+  // Full-Screen Lightbox state
+  const [lightboxState, setLightboxState] = useState<{
+    media: AnnouncementMediaItem[];
+    index: number;
+  } | null>(null);
+
+  // Add / Edit Modal state
+  const [isEditing, setIsEditing] = useState<boolean>(false);
+  const [editingAnnId, setEditingAnnId] = useState<string | null>(null); // null = creating new
   const [announcementKind, setAnnouncementKind] = useState<'text' | 'poll' | 'qa'>('text');
-
-  // Text Announcement Form
+  const [formColor, setFormColor] = useState<AnnouncementColor>('purple');
   const [formTitle, setFormTitle] = useState<string>('📢 إشعار عام لجميع الأقسام');
   const [formMessage, setFormMessage] = useState<string>('');
-  const [formImageUrl, setFormImageUrl] = useState<string>('');
-  const [showImageLightbox, setShowImageLightbox] = useState<boolean>(false);
+  const [formMedia, setFormMedia] = useState<AnnouncementMediaItem[]>([]);
+  const [newMediaUrl, setNewMediaUrl] = useState<string>('');
+  const [newMediaCaption, setNewMediaCaption] = useState<string>('');
+  const [formSlideInterval, setFormSlideInterval] = useState<number>(5);
+  const [isUploadingMedia, setIsUploadingMedia] = useState<boolean>(false);
 
   // Poll Form
   const [pollTitle, setPollTitle] = useState<string>('🗳️ استطلاع رأي الفريق');
@@ -185,104 +419,33 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
     { id: 'opt_3', text: 'غير موافق' }
   ]);
 
-  // QA / Suggestions Form
+  // QA Form
   const [qaTitle, setQaTitle] = useState<string>('💡 سؤال ومقترحات الفريق');
   const [qaQuestion, setQaQuestion] = useState<string>('');
-
-  // Suggestion Client Interaction State
-  const [userSuggestionInput, setUserSuggestionInput] = useState<string>('');
-  const [sendAsAnonymous, setSendAsAnonymous] = useState<boolean>(false);
-  const [isSubmittingSuggestion, setIsSubmittingSuggestion] = useState<boolean>(false);
-  const [showSuggestionsListModal, setShowSuggestionsListModal] = useState<boolean>(false);
-  const [loadedSuggestions, setLoadedSuggestions] = useState<SuggestionEntry[]>([]);
-  const [isLoadingSuggestions, setIsLoadingSuggestions] = useState<boolean>(false);
-
-  const [formColor, setFormColor] = useState<AnnouncementColor>('purple');
   const [isSaving, setIsSaving] = useState<boolean>(false);
 
-  // Management permissions: Admin or Manager only
-  const isAdmin = userRole === 'admin';
-  const canManage = userRole === 'admin' || userRole === 'manager';
-
-  const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      toast.error('يرجى اختيار ملف صورة صالح (PNG, JPG, WebP, GIF)');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const rawDataUrl = event.target?.result as string;
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        const MAX_SIZE = 1200;
-        if (width > MAX_SIZE || height > MAX_SIZE) {
-          if (width > height) {
-            height = Math.round((height * MAX_SIZE) / width);
-            width = MAX_SIZE;
-          } else {
-            width = Math.round((width * MAX_SIZE) / height);
-            height = MAX_SIZE;
-          }
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
-          setFormImageUrl(compressedDataUrl);
-          toast.success('تم تحميل وتجهيز الصورة بنجاح! 🖼️');
-        } else {
-          setFormImageUrl(rawDataUrl);
-          toast.success('تم تحميل الصورة بنجاح! 🖼️');
-        }
-      };
-      img.src = rawDataUrl;
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const loadAnnouncement = useCallback(async () => {
+  const loadAnnouncements = useCallback(async () => {
     try {
-      const data = await getGlobalAnnouncement();
-      setAnnouncement(data);
-      if (data) {
-        setFormColor(data.color || 'purple');
-        setFormImageUrl(data.imageUrl || '');
-        if (data.is_qa && data.qa_data) {
-          setAnnouncementKind('qa');
-          setQaTitle(data.title || '💡 سؤال ومقترحات الفريق');
-          setQaQuestion(data.qa_data.question || data.message || '');
-        } else if (data.is_poll && data.poll_data) {
-          setAnnouncementKind('poll');
-          setPollTitle(data.title || '🗳️ استطلاع رأي الفريق');
-          setPollQuestion(data.poll_data.question || data.message || '');
-          if (data.poll_data.options && data.poll_data.options.length >= 2) {
-            setPollOptions(data.poll_data.options.map(o => ({ id: o.id, text: o.text })));
-          }
-        } else {
-          setAnnouncementKind('text');
-          setFormTitle(data.title || '📢 إشعار عام لجميع الأقسام');
-          setFormMessage(data.message || '');
-        }
+      const list = await getGlobalAnnouncements();
+      setAnnouncements(list);
+
+      // Admin-only: fetch view counts & viewer lists
+      if (isAdmin && list.length > 0) {
+        const ids = list.map(a => a.id);
+        const vMap = await getAnnouncementViewsMap(ids);
+        setViewsMap(vMap);
       }
     } catch (err) {
-      console.warn('Failed to load global announcement:', err);
+      console.warn('Failed to load global announcements:', err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAdmin]);
 
-  // Initial load + Realtime Supabase subscription
+  // Initial load + Realtime subscriptions
   useEffect(() => {
-    loadAnnouncement();
+    loadAnnouncements();
 
-    // Setup realtime subscription to page_announcements and broadcast_suggestions tables
     const channel = supabase
       .channel('global_announcements_channel')
       .on(
@@ -294,7 +457,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
           filter: 'page_key=eq.__global__'
         },
         () => {
-          loadAnnouncement();
+          loadAnnouncements();
         }
       )
       .on(
@@ -305,61 +468,171 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
           table: 'broadcast_suggestions'
         },
         () => {
-          loadAnnouncement();
-          fetchBroadcastSuggestions('__global__').then(list => setLoadedSuggestions(list));
+          loadAnnouncements();
+          if (suggestionsModalAnnId) {
+            fetchBroadcastSuggestions(suggestionsModalAnnId).then(setLoadedSuggestions);
+          }
         }
       )
       .on('broadcast', { event: 'poll_update' }, () => {
-        loadAnnouncement();
+        loadAnnouncements();
       })
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [loadAnnouncement]);
+  }, [loadAnnouncements, suggestionsModalAnnId]);
 
-  const handleOpenEdit = () => {
-    if (announcement) {
-      setFormColor(announcement.color || 'purple');
-      setFormImageUrl(announcement.imageUrl || '');
-      if (announcement.is_qa && announcement.qa_data) {
-        setAnnouncementKind('qa');
-        setQaTitle(announcement.title || '💡 سؤال ومقترحات الفريق');
-        setQaQuestion(announcement.qa_data.question || announcement.message || '');
-      } else if (announcement.is_poll && announcement.poll_data) {
-        setAnnouncementKind('poll');
-        setPollTitle(announcement.title || '🗳️ استطلاع رأي الفريق');
-        setPollQuestion(announcement.poll_data.question || announcement.message || '');
-        if (announcement.poll_data.options && announcement.poll_data.options.length >= 2) {
-          setPollOptions(announcement.poll_data.options.map(o => ({ id: o.id, text: o.text })));
-        } else {
-          setPollOptions([
-            { id: 'opt_1', text: 'موافق تماماً' },
-            { id: 'opt_2', text: 'أقترح تعديلاً' },
-            { id: 'opt_3', text: 'غير موافق' }
-          ]);
-        }
+  // Record unique view ONCE per session for every expanded announcement
+  useEffect(() => {
+    if (loading || !currentUserId || currentUserId === 'anon' || announcements.length === 0) return;
+
+    announcements.forEach(ann => {
+      const isItemCollapsed = !!collapsedMap[ann.id];
+      if (!isItemCollapsed && !recordedViewsRef.current.has(ann.id)) {
+        recordedViewsRef.current.add(ann.id);
+        recordAnnouncementView(ann.id, currentUserId, currentUserName).then(() => {
+          if (isAdmin) {
+            getAnnouncementViewsMap(announcements.map(a => a.id)).then(setViewsMap);
+          }
+        });
+      }
+    });
+  }, [announcements, collapsedMap, currentUserId, currentUserName, isAdmin, loading]);
+
+  // ─── Media Upload & Management ──────────────────────────────────────────────
+  const handleMediaFilesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setIsUploadingMedia(true);
+    const uploaded: AnnouncementMediaItem[] = [];
+    let failedCount = 0;
+
+    for (const file of Array.from(files)) {
+      const res = await uploadAnnouncementMedia(file);
+      if (res.url) {
+        uploaded.push({ url: res.url });
       } else {
-        setAnnouncementKind('text');
-        setFormTitle(announcement.title || '📢 إشعار عام لجميع الأقسام');
-        setFormMessage(announcement.message || '');
+        failedCount++;
+        toast.error(res.error || `فشل رفع الملف: ${file.name}`);
+      }
+    }
+
+    setIsUploadingMedia(false);
+    e.target.value = '';
+
+    if (uploaded.length > 0) {
+      setFormMedia(prev => [...prev, ...uploaded]);
+      toast.success(
+        uploaded.length === 1
+          ? 'تم رفع الصورة / GIF بنجاح إلى التخزين السحابي! 🖼️'
+          : `تم رفع ${uploaded.length} صور / GIF بنجاح! 🖼️`
+      );
+    } else if (failedCount === 0) {
+      toast.error('لم يتم رفع أي ملف');
+    }
+  };
+
+  const handleAddMediaUrl = () => {
+    const cleanUrl = newMediaUrl.trim();
+    if (!cleanUrl) {
+      toast.error('يرجى إدخال رابط الصورة أو الـ GIF أولاً');
+      return;
+    }
+    setFormMedia(prev => [
+      ...prev,
+      {
+        url: cleanUrl,
+        caption: newMediaCaption.trim() || undefined
+      }
+    ]);
+    setNewMediaUrl('');
+    setNewMediaCaption('');
+    toast.success('تمت إضافة الوسائط إلى الإعلان');
+  };
+
+  const handleRemoveMediaItem = (index: number) => {
+    setFormMedia(prev => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleMoveMediaItem = (index: number, direction: -1 | 1) => {
+    setFormMedia(prev => {
+      const target = index + direction;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      const temp = copy[index];
+      copy[index] = copy[target];
+      copy[target] = temp;
+      return copy;
+    });
+  };
+
+  const handleUpdateMediaCaption = (index: number, caption: string) => {
+    setFormMedia(prev =>
+      prev.map((item, idx) => (idx === index ? { ...item, caption } : item))
+    );
+  };
+
+  // ─── Open Add / Edit Modal ──────────────────────────────────────────────────
+  const handleOpenCreateNew = () => {
+    setEditingAnnId(null);
+    setAnnouncementKind('text');
+    setFormColor('purple');
+    setFormTitle('📢 إشعار عام لجميع الأقسام');
+    setFormMessage('');
+    setFormMedia([]);
+    setNewMediaUrl('');
+    setNewMediaCaption('');
+    setFormSlideInterval(5);
+    setPollTitle('🗳️ استطلاع رأي الفريق');
+    setPollQuestion('');
+    setPollOptions([
+      { id: 'opt_1', text: 'موافق تماماً' },
+      { id: 'opt_2', text: 'أقترح تعديلاً' },
+      { id: 'opt_3', text: 'غير موافق' }
+    ]);
+    setQaTitle('💡 سؤال ومقترحات الفريق');
+    setQaQuestion('');
+    setIsEditing(true);
+  };
+
+  const handleOpenEdit = (ann: GlobalAnnouncement) => {
+    setEditingAnnId(ann.id);
+    setFormColor(ann.color || 'purple');
+    const existingMedia: AnnouncementMediaItem[] =
+      ann.media && ann.media.length > 0
+        ? ann.media.map(m => ({ url: m.url, caption: m.caption }))
+        : ann.imageUrl
+          ? [{ url: ann.imageUrl }]
+          : [];
+    setFormMedia(existingMedia);
+    setNewMediaUrl('');
+    setNewMediaCaption('');
+    setFormSlideInterval(ann.slideIntervalSec || 5);
+
+    if (ann.is_qa && ann.qa_data) {
+      setAnnouncementKind('qa');
+      setQaTitle(ann.title || '💡 سؤال ومقترحات الفريق');
+      setQaQuestion(ann.qa_data.question || ann.message || '');
+    } else if (ann.is_poll && ann.poll_data) {
+      setAnnouncementKind('poll');
+      setPollTitle(ann.title || '🗳️ استطلاع رأي الفريق');
+      setPollQuestion(ann.poll_data.question || ann.message || '');
+      if (ann.poll_data.options && ann.poll_data.options.length >= 2) {
+        setPollOptions(ann.poll_data.options.map(o => ({ id: o.id, text: o.text })));
+      } else {
+        setPollOptions([
+          { id: 'opt_1', text: 'موافق تماماً' },
+          { id: 'opt_2', text: 'أقترح تعديلاً' },
+          { id: 'opt_3', text: 'غير موافق' }
+        ]);
       }
     } else {
       setAnnouncementKind('text');
-      setFormTitle('📢 إشعار عام لجميع الأقسام');
-      setFormMessage('');
-      setFormImageUrl('');
-      setPollTitle('🗳️ استطلاع رأي الفريق');
-      setPollQuestion('');
-      setPollOptions([
-        { id: 'opt_1', text: 'موافق تماماً' },
-        { id: 'opt_2', text: 'أقترح تعديلاً' },
-        { id: 'opt_3', text: 'غير موافق' }
-      ]);
-      setQaTitle('💡 سؤال ومقترحات الفريق');
-      setQaQuestion('');
-      setFormColor('purple');
+      setFormTitle(ann.title || '📢 إشعار عام لجميع الأقسام');
+      setFormMessage(ann.message || '');
     }
     setIsEditing(true);
   };
@@ -369,7 +642,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
       toast.error('أقصى حد لخيارات التصويت هو 8 خيارات');
       return;
     }
-    const newId = `opt_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`;
+    const newId = `opt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setPollOptions(prev => [...prev, { id: newId, text: '' }]);
   };
 
@@ -382,245 +655,282 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
   };
 
   const handleUpdatePollOption = (id: string, text: string) => {
-    setPollOptions(prev => prev.map(o => o.id === id ? { ...o, text } : o));
+    setPollOptions(prev => prev.map(o => (o.id === id ? { ...o, text } : o)));
   };
 
+  // ─── Save (Create or Update single item in array) ───────────────────────────
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    const cleanMedia: AnnouncementMediaItem[] = formMedia
+      .filter(m => m.url && m.url.trim())
+      .map(m => ({
+        url: m.url.trim(),
+        caption: m.caption?.trim() || undefined
+      }));
+
+    const existingItem = editingAnnId
+      ? announcements.find(a => a.id === editingAnnId)
+      : undefined;
+
+    const targetId =
+      editingAnnId ||
+      (announcements.length === 0
+        ? '__global__'
+        : `ga_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+
+    const safeInterval = Math.max(2, Math.min(30, Number(formSlideInterval) || 5));
+    const now = new Date().toISOString();
+
+    let nextItem: GlobalAnnouncement;
+
     if (announcementKind === 'text') {
-      if (!formMessage.trim()) {
-        toast.error('يرجى كتابة نص الإشعار العام أولاً');
+      if (!formMessage.trim() && cleanMedia.length === 0) {
+        toast.error('يرجى كتابة نص الإشعار العام أو إرفاق صورة أولاً');
         return;
       }
-
-      setIsSaving(true);
-      const titleToSave = formTitle.trim() || '📢 إشعار عام لجميع الأقسام';
-      const cleanImg = formImageUrl.trim() || undefined;
-      const res = await saveGlobalAnnouncement(
-        {
-          title: titleToSave,
-          message: formMessage.trim(),
-          imageUrl: cleanImg,
-          color: formColor,
-          is_poll: false,
-          is_qa: false
-        },
-        currentUserName
-      );
-      setIsSaving(false);
-
-      if (res.success) {
-        setAnnouncement({
-          title: titleToSave,
-          message: formMessage.trim(),
-          imageUrl: cleanImg,
-          color: formColor,
-          is_active: true,
-          is_poll: false,
-          is_qa: false,
-          updated_by: currentUserName,
-          updated_at: new Date().toISOString()
-        });
-        setIsEditing(false);
-        setIsCollapsed(false);
-        setShowResultsOverride(false);
-        toast.success('🌐 تم نشر الإشعار العام لجميع الصفحات بنجاح!');
-      } else {
-        toast.error(res.error || 'حدث خطأ أثناء حفظ الإشعار العام');
-      }
+      nextItem = {
+        id: targetId,
+        title: formTitle.trim() || '📢 إشعار عام لجميع الأقسام',
+        message: formMessage.trim(),
+        imageUrl: cleanMedia[0]?.url,
+        media: cleanMedia,
+        slideIntervalSec: safeInterval,
+        color: formColor,
+        is_active: true,
+        is_poll: false,
+        is_qa: false,
+        updated_by: currentUserName,
+        updated_at: now,
+        created_at: existingItem?.created_at || now
+      };
     } else if (announcementKind === 'qa') {
-      // Q&A / Suggestions Announcement
       if (!qaQuestion.trim()) {
         toast.error('يرجى كتابة السؤال أو موضوع الاقتراحات أولاً');
         return;
       }
-
-      setIsSaving(true);
-      const titleToSave = qaTitle.trim() || '💡 سؤال ومقترحات الفريق';
-      const cleanImg = formImageUrl.trim() || undefined;
-
-      const existingSuggestions = (announcement?.is_qa && announcement.qa_data?.suggestions) || [];
+      const existingSuggestions =
+        (existingItem?.is_qa && existingItem.qa_data?.suggestions) || [];
       const qaDataToSave: QaData = {
         question: qaQuestion.trim(),
-        totalResponses: existingSuggestions.length,
+        totalResponses: existingItem?.qa_data?.totalResponses ?? existingSuggestions.length,
         suggestions: existingSuggestions,
-        createdAt: announcement?.qa_data?.createdAt || new Date().toISOString()
+        createdAt: existingItem?.qa_data?.createdAt || now
       };
-
-      const res = await saveGlobalAnnouncement(
-        {
-          title: titleToSave,
-          message: qaQuestion.trim(),
-          imageUrl: cleanImg,
-          color: formColor,
-          is_qa: true,
-          qa_data: qaDataToSave
-        },
-        currentUserName
-      );
-      setIsSaving(false);
-
-      if (res.success) {
-        setAnnouncement({
-          title: titleToSave,
-          message: qaQuestion.trim(),
-          imageUrl: cleanImg,
-          color: formColor,
-          is_active: true,
-          is_qa: true,
-          qa_data: qaDataToSave,
-          updated_by: currentUserName,
-          updated_at: new Date().toISOString()
-        });
-        setIsEditing(false);
-        setIsCollapsed(false);
-        toast.success('💡 تم نشر السؤال وفتح باب الاقتراحات لجميع المستخدمين!');
-      } else {
-        toast.error(res.error || 'حدث خطأ أثناء حفظ السؤال والاقتراحات');
-      }
+      nextItem = {
+        id: targetId,
+        title: qaTitle.trim() || '💡 سؤال ومقترحات الفريق',
+        message: qaQuestion.trim(),
+        imageUrl: cleanMedia[0]?.url,
+        media: cleanMedia,
+        slideIntervalSec: safeInterval,
+        color: formColor,
+        is_active: true,
+        is_poll: false,
+        is_qa: true,
+        qa_data: qaDataToSave,
+        updated_by: currentUserName,
+        updated_at: now,
+        created_at: existingItem?.created_at || now
+      };
     } else {
-      // Poll Announcement
       if (!pollQuestion.trim()) {
         toast.error('يرجى كتابة سؤال أو موضوع استطلاع الرأي أولاً');
         return;
       }
-
       const validOptions = pollOptions
         .map(o => ({ ...o, text: o.text.trim() }))
         .filter(o => o.text.length > 0);
-
       if (validOptions.length < 2) {
         toast.error('يجب إدخال نص لخيارين على الأقل للتصويت');
         return;
       }
 
-      setIsSaving(true);
-      const titleToSave = pollTitle.trim() || '🗳️ استطلاع رأي الفريق';
-      const cleanImg = formImageUrl.trim() || undefined;
-
-      // Keep existing votes if editing, or start fresh
-      const existingVoters = (announcement?.is_poll && announcement.poll_data?.voters) || {};
+      const existingVoters =
+        (existingItem?.is_poll && existingItem.poll_data?.voters) || {};
       const initialOptions: PollOption[] = validOptions.map(vo => {
-        const votes = Object.values(existingVoters).filter((v: any) => v && v.optionId === vo.id).length;
-        return {
-          id: vo.id,
-          text: vo.text,
-          votes
-        };
+        const votes = Object.values(existingVoters).filter(
+          (v: any) => v && v.optionId === vo.id
+        ).length;
+        return { id: vo.id, text: vo.text, votes };
       });
-
-      const totalVotes = Object.keys(existingVoters).length > 0
-        ? Object.keys(existingVoters).length
-        : initialOptions.reduce((acc, o) => acc + o.votes, 0);
+      const totalVotes =
+        Object.keys(existingVoters).length > 0
+          ? Object.keys(existingVoters).length
+          : initialOptions.reduce((acc, o) => acc + o.votes, 0);
 
       const pollDataToSave: PollData = {
         question: pollQuestion.trim(),
         options: initialOptions,
         voters: existingVoters,
         totalVotes,
-        createdAt: announcement?.poll_data?.createdAt || new Date().toISOString()
+        createdAt: existingItem?.poll_data?.createdAt || now
       };
 
-      const res = await saveGlobalAnnouncement(
-        {
-          title: titleToSave,
-          message: pollQuestion.trim(),
-          imageUrl: cleanImg,
-          color: formColor,
-          is_poll: true,
-          poll_data: pollDataToSave
-        },
-        currentUserName
-      );
-      setIsSaving(false);
+      nextItem = {
+        id: targetId,
+        title: pollTitle.trim() || '🗳️ استطلاع رأي الفريق',
+        message: pollQuestion.trim(),
+        imageUrl: cleanMedia[0]?.url,
+        media: cleanMedia,
+        slideIntervalSec: safeInterval,
+        color: formColor,
+        is_active: true,
+        is_poll: true,
+        poll_data: pollDataToSave,
+        is_qa: false,
+        updated_by: currentUserName,
+        updated_at: now,
+        created_at: existingItem?.created_at || now
+      };
+    }
 
-      if (res.success) {
-        setAnnouncement({
-          title: titleToSave,
-          message: pollQuestion.trim(),
-          imageUrl: cleanImg,
-          color: formColor,
-          is_active: true,
-          is_poll: true,
-          poll_data: pollDataToSave,
-          updated_by: currentUserName,
-          updated_at: new Date().toISOString()
-        });
+    const nextList = editingAnnId
+      ? announcements.map(a => (a.id === editingAnnId ? nextItem : a))
+      : [nextItem, ...announcements];
+
+    setIsSaving(true);
+    const res = await saveGlobalAnnouncements(nextList, currentUserName);
+    setIsSaving(false);
+
+    if (res.success) {
+      setAnnouncements(nextList);
+      setIsEditing(false);
+      setEditingAnnId(null);
+      setCollapsedMap(prev => {
+        const updated = { ...prev, [targetId]: false };
+        try {
+          localStorage.setItem('global_announcements_collapsed_map', JSON.stringify(updated));
+        } catch {}
+        return updated;
+      });
+      toast.success(
+        editingAnnId
+          ? '✅ تم تحديث الإعلان الشامل بنجاح!'
+          : '🌐 تم نشر الإعلان الشامل الجديد لجميع الصفحات بنجاح!'
+      );
+    } else {
+      toast.error(res.error || 'حدث خطأ أثناء الحفظ');
+    }
+  };
+
+  // ─── Delete single announcement ─────────────────────────────────────────────
+  const handleDeleteOne = async (annId: string) => {
+    if (!window.confirm('هل أنت متأكد من حذف هذا الإعلان من جميع الصفحات؟')) return;
+
+    const remaining = announcements.filter(a => a.id !== annId);
+    if (remaining.length === 0) {
+      const ok = await deleteGlobalAnnouncement();
+      if (ok) {
+        setAnnouncements([]);
         setIsEditing(false);
-        setIsCollapsed(false);
-        setShowResultsOverride(false);
-        toast.success('🗳️ تم نشر استطلاع الرأي والتصويت لجميع الصفحات بنجاح!');
+        setEditingAnnId(null);
+        toast.success('🗑️ تم الحذف بنجاح');
       } else {
-        toast.error(res.error || 'حدث خطأ أثناء حفظ التصويت');
+        toast.error('حدث خطأ أثناء الحذف');
+      }
+    } else {
+      const res = await saveGlobalAnnouncements(remaining, currentUserName);
+      if (res.success) {
+        setAnnouncements(remaining);
+        setIsEditing(false);
+        setEditingAnnId(null);
+        toast.success('🗑️ تم حذف الإعلان بنجاح');
+      } else {
+        toast.error(res.error || 'حدث خطأ أثناء الحذف');
       }
     }
   };
 
-  const handleSubmitSuggestion = async (e: React.FormEvent) => {
+  // ─── Suggestions (Q&A) Handlers ─────────────────────────────────────────────
+  const handleSubmitSuggestion = async (e: React.FormEvent, annId: string) => {
     e.preventDefault();
-    const clean = userSuggestionInput.trim();
+    const clean = (suggestionInputMap[annId] || '').trim();
     if (!clean) {
       toast.error('يرجى كتابة إجابتك أو اقتراحك أولاً');
       return;
     }
 
-    setIsSubmittingSuggestion(true);
-    const senderId = sendAsAnonymous ? `anon_${Date.now()}` : currentUserId;
-    const senderName = sendAsAnonymous ? 'مجهول 🕵️' : currentUserName;
-    const res = await submitBroadcastSuggestion(clean, senderId, senderName);
-    setIsSubmittingSuggestion(false);
+    setSubmittingSugId(annId);
+    const isAnon = !!anonMap[annId];
+    const senderId = isAnon ? `anon_${Date.now()}` : currentUserId;
+    const senderName = isAnon ? 'مجهول 🕵️' : currentUserName;
+    const res = await submitBroadcastSuggestion(clean, senderId, senderName, annId);
+    setSubmittingSugId(null);
 
     if (res.success) {
-      setUserSuggestionInput('');
+      setSuggestionInputMap(prev => ({ ...prev, [annId]: '' }));
       toast.success('🎉 تم إرسال اقتراحك للإدارة وحفظه في Supabase بنجاح!');
-      loadAnnouncement();
+      loadAnnouncements();
     } else {
       toast.error(res.error || 'حدث خطأ أثناء إرسال الاقتراح');
     }
   };
 
-  const handleOpenSuggestionsModal = async () => {
+  const handleOpenSuggestionsModal = async (annId: string) => {
     if (!isAdmin) return;
-    setShowSuggestionsListModal(true);
+    setSuggestionsModalAnnId(annId);
     setIsLoadingSuggestions(true);
-    const list = await fetchBroadcastSuggestions('__global__');
+    const list = await fetchBroadcastSuggestions(annId);
     setLoadedSuggestions(list);
     setIsLoadingSuggestions(false);
   };
 
   const handleDeleteSuggestionItem = async (sugId: string) => {
-    if (!isAdmin) return;
-    const ok = await deleteBroadcastSuggestion(sugId);
+    if (!isAdmin || !suggestionsModalAnnId) return;
+    const ok = await deleteBroadcastSuggestion(sugId, suggestionsModalAnnId);
     if (ok) {
       setLoadedSuggestions(prev => prev.filter(s => s.id !== sugId));
-      loadAnnouncement();
+      loadAnnouncements();
       toast.success('تم حذف الاقتراح');
     }
   };
 
-  const handleCastVote = async (optionId: string) => {
-    if (isVoting) return;
-    if (!announcement || !announcement.is_poll || !announcement.poll_data) return;
+  // ─── Poll Handlers ──────────────────────────────────────────────────────────
+  const getUserVoteForAnn = (ann: GlobalAnnouncement) => {
+    if (!ann.is_poll || !ann.poll_data?.voters) return null;
+    const voters = ann.poll_data.voters;
+    const cleanId = String(currentUserId).trim().toLowerCase();
+    const cleanEmail = profile?.email ? String(profile.email).trim().toLowerCase() : '';
+    const cleanName = profile?.name ? String(profile.name).trim().toLowerCase() : '';
 
-    if (hasVoted) {
+    if (voters[cleanId]) return voters[cleanId];
+    if (cleanEmail && voters[cleanEmail]) return voters[cleanEmail];
+    if (cleanName && voters[cleanName]) return voters[cleanName];
+
+    const foundEntry = Object.entries(voters).find(([k, v]) => {
+      const kLow = k.toLowerCase();
+      return (
+        kLow === cleanId ||
+        (cleanEmail && kLow === cleanEmail) ||
+        (cleanName && kLow === cleanName) ||
+        (v.voterName && cleanName && v.voterName.toLowerCase() === cleanName)
+      );
+    });
+
+    return foundEntry ? foundEntry[1] : null;
+  };
+
+  const handleCastVote = async (ann: GlobalAnnouncement, optionId: string) => {
+    if (votingId) return;
+    if (!ann.is_poll || !ann.poll_data) return;
+
+    if (getUserVoteForAnn(ann)) {
       toast.error('لقد قمت بالتصويت بالفعل مسبقاً! كل عضو له صوت واحد فقط.');
       return;
     }
 
-    setIsVoting(true);
-    const res = await castPollVote(optionId, currentUserId, currentUserName);
-    setIsVoting(false);
+    setVotingId(ann.id);
+    const res = await castPollVote(optionId, currentUserId, currentUserName, ann.id);
+    setVotingId(null);
 
     if (res.success && res.pollData) {
-      setAnnouncement(prev => prev ? {
-        ...prev,
-        poll_data: res.pollData
-      } : null);
-      setShowResultsOverride(true);
+      setAnnouncements(prev =>
+        prev.map(a => (a.id === ann.id ? { ...a, poll_data: res.pollData } : a))
+      );
+      setShowResultsMap(prev => ({ ...prev, [ann.id]: true }));
       toast.success('🎉 شكراً لتصويتك! تم تسجيل صوتك بنجاح.');
 
-      // Notify other clients over channel
       try {
         const ch = supabase.channel('global_announcements_channel');
         ch.send({ type: 'broadcast', event: 'poll_update', payload: {} });
@@ -630,85 +940,51 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
     }
   };
 
-  const handleResetVotes = async () => {
+  const handleResetVotes = async (annId: string) => {
     if (!window.confirm('هل أنت متأكد من تصفير نتائج التصويت بالكامل لجميع الأعضاء؟ سيتمكن الجميع من التصويت مجدداً.')) return;
 
-    const res = await resetPollVotes(currentUserName);
+    const res = await resetPollVotes(currentUserName, annId);
     if (res.success) {
-      await loadAnnouncement();
-      setShowResultsOverride(false);
+      await loadAnnouncements();
+      setShowResultsMap(prev => ({ ...prev, [annId]: false }));
       toast.success('🔄 تم تصفير نتائج التصويت بنجاح!');
     } else {
       toast.error(res.error || 'حدث خطأ أثناء تصفير التصويت');
     }
   };
 
-  const handleDelete = async () => {
-    if (!window.confirm('هل أنت متأكد من حذف هذا الإشعار / التصويت من جميع الصفحات؟')) return;
-
-    const ok = await deleteGlobalAnnouncement();
-    if (ok) {
-      setAnnouncement(null);
-      setFormMessage('');
-      setPollQuestion('');
-      setIsEditing(false);
-      setShowResultsOverride(false);
-      toast.success('🗑️ تم الحذف بنجاح');
-    } else {
-      toast.error('حدث خطأ أثناء الحذف');
-    }
-  };
-
-  const toggleCollapse = () => {
-    const next = !isCollapsed;
-    setIsCollapsed(next);
-    try {
-      localStorage.setItem('global_announcement_collapsed', String(next));
-    } catch {}
-  };
-
-  // Check user vote in poll
-  const userVote = useMemo(() => {
-    if (!announcement?.is_poll || !announcement.poll_data?.voters) return null;
-    const voters = announcement.poll_data.voters;
-    const cleanId = String(currentUserId).trim().toLowerCase();
-    const cleanEmail = profile?.email ? String(profile.email).trim().toLowerCase() : '';
-    const cleanName = profile?.name ? String(profile.name).trim().toLowerCase() : '';
-
-    if (voters[cleanId]) return voters[cleanId];
-    if (cleanEmail && voters[cleanEmail]) return voters[cleanEmail];
-    if (cleanName && voters[cleanName]) return voters[cleanName];
-
-    // Check by values
-    const foundEntry = Object.entries(voters).find(([k, v]) => {
-      const kLow = k.toLowerCase();
-      return kLow === cleanId || (cleanEmail && kLow === cleanEmail) || (cleanName && kLow === cleanName) ||
-        (v.voterName && cleanName && v.voterName.toLowerCase() === cleanName);
+  // ─── Collapse Toggle ────────────────────────────────────────────────────────
+  const toggleCollapse = (annId: string) => {
+    setCollapsedMap(prev => {
+      const next = { ...prev, [annId]: !prev[annId] };
+      try {
+        localStorage.setItem('global_announcements_collapsed_map', JSON.stringify(next));
+        if (annId === '__global__') {
+          localStorage.setItem('global_announcement_collapsed', String(next[annId]));
+        }
+      } catch {}
+      return next;
     });
+  };
 
-    return foundEntry ? foundEntry[1] : null;
-  }, [announcement, currentUserId, profile]);
+  // ─── Open Admin Viewers Modal ───────────────────────────────────────────────
+  const handleOpenViewersModal = async (annId: string) => {
+    if (!isAdmin) return;
+    setViewersModalAnnId(annId);
+    const fresh = await getAnnouncementViewsMap([annId]);
+    setViewsMap(prev => ({ ...prev, [annId]: fresh[annId] || [] }));
+  };
 
-  const hasVoted = !!userVote;
+  if (loading) return null;
 
-  if (loading) {
-    return null;
-  }
-
-  // Active color styling
-  const activeColor = announcement?.color && COLOR_CONFIGS[announcement.color]
-    ? COLOR_CONFIGS[announcement.color]
-    : COLOR_CONFIGS.purple;
-
-  // If no global announcement exists
-  if (!announcement || (!announcement.message && !announcement.poll_data?.question)) {
+  // Empty state (no global announcements)
+  if (announcements.length === 0) {
     if (!canManage) return null;
 
-    // Admin / Manager subtle trigger button
     return (
       <div className="mb-4" dir="rtl">
         <button
-          onClick={handleOpenEdit}
+          onClick={handleOpenCreateNew}
           className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-purple-500/[0.04] via-blue-500/[0.04] to-purple-500/[0.04] hover:from-purple-500/[0.1] hover:to-blue-500/[0.1] border border-dashed border-purple-500/20 hover:border-purple-500/50 flex items-center justify-between text-xs text-muted hover:text-purple-300 transition-all group shadow-sm cursor-pointer"
         >
           <div className="flex items-center gap-2.5">
@@ -721,604 +997,782 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
           </div>
           <div className="flex items-center gap-1.5 text-[11px] font-bold text-purple-400 group-hover:translate-x-[-2px] transition-transform">
             <Plus size={14} />
-            <span>نشر إشعار / تصويت</span>
+            <span>+ إعلان شامل جديد</span>
           </div>
         </button>
 
-        {/* Edit Modal */}
         {isEditing && renderEditModal()}
       </div>
     );
   }
 
-  const isPollMode = announcement.is_poll === true && !!announcement.poll_data;
-  const isQaMode = announcement.is_qa === true && !!announcement.qa_data;
-
-  // Active Global Announcement Render
   return (
-    <div className="mb-6" dir="rtl">
-      <motion.div
-        initial={{ opacity: 0, y: -8 }}
-        animate={{ opacity: 1, y: 0 }}
-        className={`relative overflow-hidden rounded-2xl border backdrop-blur-2xl transition-all ${activeColor.bg} ${activeColor.border} ${activeColor.glow}`}
-      >
-        {/* Glow Accent Line at the very top */}
-        <div 
-          className="h-[2px] w-full opacity-80"
-          style={{
-            background: `linear-gradient(90deg, transparent 0%, ${activeColor.accentHex} 50%, transparent 100%)`
-          }}
-        />
-
-        {/* Header Bar */}
-        <div className="px-5 py-3 flex items-center justify-between gap-3 border-b border-white/[0.06]">
-          <div className="flex items-center gap-3 min-w-0">
-            {/* Pulsing Icon */}
-            <div 
-              className="p-2 rounded-xl bg-white/10 border border-white/15 shadow-sm shrink-0"
-              style={{ boxShadow: `0 0 15px ${activeColor.accentHex}40` }}
-            >
-              {isQaMode ? (
-                <Lightbulb size={18} style={{ color: activeColor.accentHex }} />
-              ) : isPollMode ? (
-                <Vote size={18} style={{ color: activeColor.accentHex }} />
-              ) : (
-                activeColor.icon
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 flex-wrap min-w-0">
-              {/* Title */}
-              <span className={`text-xs md:text-sm font-black tracking-wide ${activeColor.titleColor} flex items-center gap-1.5`}>
-                <span>{announcement.title || (isQaMode ? '💡 سؤال ومقترحات الفريق' : isPollMode ? '🗳️ تصويت عام' : '📢 إشعار عام')}</span>
-              </span>
-
-              {/* Color Label Badge */}
-              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${activeColor.badge}`}>
-                {isQaMode ? 'سؤال ومقترحات 💡' : isPollMode ? 'استطلاع رأي مباشر 🗳️' : activeColor.label}
-              </span>
-
-              {/* Suggestions count badge for Q&A (Admin only) */}
-              {isQaMode && isAdmin && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 border border-amber-500/30 text-amber-200">
-                  <MessageSquare size={11} className="text-amber-300" />
-                  <span>{announcement.qa_data?.totalResponses || announcement.qa_data?.suggestions?.length || 0} اقتراح</span>
-                </span>
-              )}
-
-              {/* Total votes badge for polls */}
-              {isPollMode && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/10 border border-white/15 text-white/90">
-                  <Users size={11} className="text-purple-300" />
-                  <span>{announcement.poll_data?.totalVotes || 0} صوت</span>
-                </span>
-              )}
-
-              {/* User Voted Badge */}
-              {isPollMode && hasVoted && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 border border-emerald-500/40 text-emerald-200">
-                  <Check size={11} />
-                  <span>تم تسجيل صوتك</span>
-                </span>
-              )}
-
-              {/* Universal Live Pulse Indicator */}
-              <span className="hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-white/5 border border-white/10 text-white/70">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                <span>شامل كل الصفحات</span>
-              </span>
-            </div>
+    <div className="mb-6 space-y-3" dir="rtl">
+      {/* Admin/Manager top action bar to add more global announcements */}
+      {canManage && (
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2 text-[11px] text-white/60 font-bold">
+            <Globe2 size={13} className="text-purple-400" />
+            <span>الإعلانات الشاملة النشطة ({announcements.length})</span>
           </div>
+          <button
+            type="button"
+            onClick={handleOpenCreateNew}
+            className="px-3 py-1.5 rounded-xl bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/35 hover:border-purple-400/60 text-purple-200 hover:text-white text-[11px] font-black transition-all flex items-center gap-1.5 cursor-pointer shadow-sm"
+          >
+            <Plus size={13} />
+            <span>+ إعلان شامل جديد</span>
+          </button>
+        </div>
+      )}
 
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Admin / Manager Controls */}
-            {canManage && (
-              <div className="flex items-center gap-1.5 pl-2 border-l border-white/10">
-                {isPollMode && (
-                  <>
+      {/* Render every active global announcement */}
+      {announcements.map((ann) => {
+        const activeColor =
+          ann.color && COLOR_CONFIGS[ann.color] ? COLOR_CONFIGS[ann.color] : COLOR_CONFIGS.purple;
+        const isPollMode = ann.is_poll === true && !!ann.poll_data;
+        const isQaMode = ann.is_qa === true && !!ann.qa_data;
+        const isItemCollapsed = !!collapsedMap[ann.id];
+        const userVote = getUserVoteForAnn(ann);
+        const hasVoted = !!userVote;
+        const showResultsOverride = !!showResultsMap[ann.id];
+        const annMedia: AnnouncementMediaItem[] =
+          ann.media && ann.media.length > 0
+            ? ann.media
+            : ann.imageUrl
+              ? [{ url: ann.imageUrl }]
+              : [];
+        const annViews = isAdmin ? (viewsMap[ann.id] || []) : [];
+
+        return (
+          <motion.div
+            key={ann.id}
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className={`relative overflow-hidden rounded-2xl border backdrop-blur-2xl transition-all ${activeColor.bg} ${activeColor.border} ${activeColor.glow}`}
+          >
+            {/* Glow Accent Line */}
+            <div
+              className="h-[2px] w-full opacity-80"
+              style={{
+                background: `linear-gradient(90deg, transparent 0%, ${activeColor.accentHex} 50%, transparent 100%)`
+              }}
+            />
+
+            {/* Header Bar */}
+            <div className="px-5 py-3 flex items-center justify-between gap-3 border-b border-white/[0.06]">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className="p-2 rounded-xl bg-white/10 border border-white/15 shadow-sm shrink-0"
+                  style={{ boxShadow: `0 0 15px ${activeColor.accentHex}40` }}
+                >
+                  {isQaMode ? (
+                    <Lightbulb size={18} style={{ color: activeColor.accentHex }} />
+                  ) : isPollMode ? (
+                    <Vote size={18} style={{ color: activeColor.accentHex }} />
+                  ) : (
+                    activeColor.icon
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap min-w-0">
+                  <span className={`text-xs md:text-sm font-black tracking-wide ${activeColor.titleColor} flex items-center gap-1.5`}>
+                    <span>
+                      {ann.title ||
+                        (isQaMode
+                          ? '💡 سؤال ومقترحات الفريق'
+                          : isPollMode
+                            ? '🗳️ تصويت عام'
+                            : '📢 إشعار عام')}
+                    </span>
+                  </span>
+
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${activeColor.badge}`}>
+                    {isQaMode ? 'سؤال ومقترحات 💡' : isPollMode ? 'استطلاع رأي مباشر 🗳️' : activeColor.label}
+                  </span>
+
+                  {/* Admin-Only Views Counter Pill */}
+                  {isAdmin && (
                     <button
-                      onClick={() => setShowVotersModal(true)}
+                      type="button"
+                      onClick={() => handleOpenViewersModal(ann.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/35 text-sky-200 transition-colors cursor-pointer"
+                      title="عرض قائمة الأعضاء الذين شاهدوا هذا الإعلان (للأدمن فقط)"
+                    >
+                      <Eye size={11} className="text-sky-300" />
+                      <span>{annViews.length} شاهدوه</span>
+                    </button>
+                  )}
+
+                  {/* Suggestions count badge for Q&A (Admin only) */}
+                  {isQaMode && isAdmin && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 border border-amber-500/30 text-amber-200">
+                      <MessageSquare size={11} className="text-amber-300" />
+                      <span>{ann.qa_data?.totalResponses || ann.qa_data?.suggestions?.length || 0} اقتراح</span>
+                    </span>
+                  )}
+
+                  {/* Total votes badge for polls */}
+                  {isPollMode && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/10 border border-white/15 text-white/90">
+                      <Users size={11} className="text-purple-300" />
+                      <span>{ann.poll_data?.totalVotes || 0} صوت</span>
+                    </span>
+                  )}
+
+                  {/* User Voted Badge */}
+                  {isPollMode && hasVoted && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 border border-emerald-500/40 text-emerald-200">
+                      <Check size={11} />
+                      <span>تم تسجيل صوتك</span>
+                    </span>
+                  )}
+
+                  {/* Universal Live Pulse Indicator */}
+                  <span className="hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-white/5 border border-white/10 text-white/70">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                    <span>شامل كل الصفحات</span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {canManage && (
+                  <div className="flex items-center gap-1.5 pl-2 border-l border-white/10">
+                    {isPollMode && (
+                      <>
+                        <button
+                          onClick={() => setVotersModalAnnId(ann.id)}
+                          className="p-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 hover:border-white/20 text-muted hover:text-white transition-all text-xs flex items-center gap-1 cursor-pointer"
+                          title="عرض تفاصيل وأسماء المصوتين"
+                        >
+                          <Users size={13} />
+                          <span className="hidden md:inline text-[11px] font-bold">المصوتين</span>
+                        </button>
+                        <button
+                          onClick={() => handleResetVotes(ann.id)}
+                          className="p-1.5 px-2.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/25 border border-amber-500/20 hover:border-amber-500/40 text-amber-300 transition-all text-xs flex items-center gap-1 cursor-pointer"
+                          title="تصفير نتائج التصويت"
+                        >
+                          <RotateCcw size={13} />
+                          <span className="hidden md:inline text-[11px] font-bold">تصفير</span>
+                        </button>
+                      </>
+                    )}
+                    {isQaMode && isAdmin && (
+                      <button
+                        onClick={() => handleOpenSuggestionsModal(ann.id)}
+                        className="p-1.5 px-2.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/25 border border-amber-500/20 hover:border-amber-500/40 text-amber-300 transition-all text-xs flex items-center gap-1 cursor-pointer"
+                        title="عرض وإدارة الاقتراحات والإجابات"
+                      >
+                        <MessageSquare size={13} />
+                        <span className="hidden md:inline text-[11px] font-bold">
+                          الاقتراحات ({ann.qa_data?.totalResponses || ann.qa_data?.suggestions?.length || 0})
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      onClick={() => handleOpenEdit(ann)}
                       className="p-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 hover:border-white/20 text-muted hover:text-white transition-all text-xs flex items-center gap-1 cursor-pointer"
-                      title="عرض تفاصيل وأسماء المصوتين"
+                      title="تعديل الإشعار العام"
                     >
-                      <Users size={13} />
-                      <span className="hidden md:inline text-[11px] font-bold">المصوتين</span>
+                      <Edit3 size={13} />
+                      <span className="hidden sm:inline text-[11px] font-bold">تعديل</span>
                     </button>
                     <button
-                      onClick={handleResetVotes}
-                      className="p-1.5 px-2.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/25 border border-amber-500/20 hover:border-amber-500/40 text-amber-300 transition-all text-xs flex items-center gap-1 cursor-pointer"
-                      title="تصفير نتائج التصويت"
+                      onClick={() => handleDeleteOne(ann.id)}
+                      className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/25 border border-rose-500/20 hover:border-rose-500/40 text-rose-400 transition-all text-xs flex items-center gap-1 cursor-pointer"
+                      title="حذف الإشعار العام"
                     >
-                      <RotateCcw size={13} />
-                      <span className="hidden md:inline text-[11px] font-bold">تصفير</span>
+                      <Trash2 size={13} />
                     </button>
-                  </>
+                  </div>
                 )}
-                {isQaMode && isAdmin && (
-                  <button
-                    onClick={handleOpenSuggestionsModal}
-                    className="p-1.5 px-2.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/25 border border-amber-500/20 hover:border-amber-500/40 text-amber-300 transition-all text-xs flex items-center gap-1 cursor-pointer"
-                    title="عرض وإدارة الاقتراحات والإجابات"
-                  >
-                    <MessageSquare size={13} />
-                    <span className="hidden md:inline text-[11px] font-bold">الاقتراحات ({announcement.qa_data?.totalResponses || announcement.qa_data?.suggestions?.length || 0})</span>
-                  </button>
-                )}
+
+                {/* Collapse / Expand */}
                 <button
-                  onClick={handleOpenEdit}
-                  className="p-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 hover:border-white/20 text-muted hover:text-white transition-all text-xs flex items-center gap-1 cursor-pointer"
-                  title="تعديل الإشعار العام"
+                  onClick={() => toggleCollapse(ann.id)}
+                  className="p-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-white/15 text-muted hover:text-white transition-colors flex items-center gap-1 text-xs cursor-pointer"
+                  title={isItemCollapsed ? 'عرض تفاصيل الإشعار' : 'طي الإشعار'}
                 >
-                  <Edit3 size={13} />
-                  <span className="hidden sm:inline text-[11px] font-bold">تعديل</span>
-                </button>
-                <button
-                  onClick={handleDelete}
-                  className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/25 border border-rose-500/20 hover:border-rose-500/40 text-rose-400 transition-all text-xs flex items-center gap-1 cursor-pointer"
-                  title="حذف الإشعار العام"
-                >
-                  <Trash2 size={13} />
+                  {isItemCollapsed ? (
+                    <>
+                      <span className="text-[11px] font-medium hidden sm:inline">عرض</span>
+                      <ChevronDown size={14} />
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[11px] font-medium hidden sm:inline">طي</span>
+                      <ChevronUp size={14} />
+                    </>
+                  )}
                 </button>
               </div>
-            )}
+            </div>
 
-            {/* Collapse/Expand Toggle */}
-            <button
-              onClick={toggleCollapse}
-              className="p-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-white/15 text-muted hover:text-white transition-colors flex items-center gap-1 text-xs cursor-pointer"
-              title={isCollapsed ? 'عرض تفاصيل الإشعار' : 'طي الإشعار'}
-            >
-              {isCollapsed ? (
-                <>
-                  <span className="text-[11px] font-medium hidden sm:inline">عرض</span>
-                  <ChevronDown size={14} />
-                </>
-              ) : (
-                <>
-                  <span className="text-[11px] font-medium hidden sm:inline">طي</span>
-                  <ChevronUp size={14} />
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Announcement Content (Expanded) */}
-        <AnimatePresence>
-          {!isCollapsed && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="px-6 py-4"
-            >
-              {/* CASE 1: Standard Text Announcement */}
-              {!isPollMode && !isQaMode && (
-                <div className="space-y-4">
-                  <div className="text-sm md:text-[15px] font-medium text-white/95 leading-relaxed whitespace-pre-wrap select-text">
-                    {announcement.message}
-                  </div>
-                  {announcement.imageUrl && (
-                    <div className="relative group inline-block max-w-xl rounded-2xl overflow-hidden border border-white/15 bg-black/40 shadow-2xl">
-                      <img 
-                        src={announcement.imageUrl} 
-                        alt="مرفق التحديث" 
-                        onClick={() => setShowImageLightbox(true)}
-                        className="max-h-[360px] w-auto max-w-full rounded-2xl object-contain cursor-pointer hover:scale-[1.01] hover:brightness-105 transition-all"
-                      />
-                      <button 
-                        type="button"
-                        onClick={() => setShowImageLightbox(true)}
-                        className="absolute bottom-3 left-3 bg-black/80 hover:bg-black text-white px-3 py-1.5 rounded-xl border border-white/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 text-xs font-bold cursor-pointer shadow-lg"
-                      >
-                        <Maximize2 size={13} />
-                        <span>تكبير الصورة</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* CASE 2: Interactive Poll / Voting */}
-              {isPollMode && announcement.poll_data && (
-                <div className="space-y-4">
-                  {/* Poll Question */}
-                  <div className="text-sm md:text-base font-black text-white leading-relaxed flex items-start gap-2">
-                    <span className="text-lg">❓</span>
-                    <span className="flex-1">{announcement.poll_data.question}</span>
-                  </div>
-
-                  {announcement.imageUrl && (
-                    <div className="relative group inline-block max-w-xl rounded-2xl overflow-hidden border border-white/15 bg-black/40 shadow-2xl my-2">
-                      <img 
-                        src={announcement.imageUrl} 
-                        alt="مرفق استطلاع الرأي" 
-                        onClick={() => setShowImageLightbox(true)}
-                        className="max-h-[300px] w-auto max-w-full rounded-2xl object-contain cursor-pointer hover:scale-[1.01] hover:brightness-105 transition-all"
-                      />
-                      <button 
-                        type="button"
-                        onClick={() => setShowImageLightbox(true)}
-                        className="absolute bottom-3 left-3 bg-black/80 hover:bg-black text-white px-3 py-1.5 rounded-xl border border-white/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 text-xs font-bold cursor-pointer shadow-lg"
-                      >
-                        <Maximize2 size={13} />
-                        <span>تكبير الصورة</span>
-                      </button>
+            {/* Expanded Content */}
+            <AnimatePresence>
+              {!isItemCollapsed && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="px-6 py-4"
+                >
+                  {/* CASE 1: Standard Text Announcement */}
+                  {!isPollMode && !isQaMode && (
+                    <div className="space-y-4">
+                      {ann.message && (
+                        <div className="text-sm md:text-[15px] font-medium text-white/95 leading-relaxed whitespace-pre-wrap select-text">
+                          {ann.message}
+                        </div>
+                      )}
+                      {annMedia.length > 0 && (
+                        <AnnouncementMediaCarousel
+                          media={annMedia}
+                          slideIntervalSec={ann.slideIntervalSec}
+                          accentHex={activeColor.accentHex}
+                          onOpenLightbox={(m, i) => setLightboxState({ media: m, index: i })}
+                        />
+                      )}
                     </div>
                   )}
 
-                  {/* Subview 1: User has NOT voted and NOT peeking results -> Show Voting Buttons */}
-                  {!hasVoted && !showResultsOverride ? (
-                    <div className="space-y-2.5 my-3">
-                      <div className="flex items-center justify-between text-xs text-white/60 mb-1">
-                        <span className="font-bold">اختر إجابتك للتصويت (صوت واحد لكل عضو):</span>
-                        <button
-                          type="button"
-                          onClick={() => setShowResultsOverride(true)}
-                          className="text-white/80 hover:text-white hover:underline text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                        >
-                          <BarChart2 size={13} className="text-purple-400" />
-                          <span>عرض النتائج دون تصويت</span>
-                        </button>
+                  {/* CASE 2: Interactive Poll */}
+                  {isPollMode && ann.poll_data && (
+                    <div className="space-y-4">
+                      <div className="text-sm md:text-base font-black text-white leading-relaxed flex items-start gap-2">
+                        <span className="text-lg">❓</span>
+                        <span className="flex-1">{ann.poll_data.question}</span>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {announcement.poll_data.options.map((option, idx) => (
-                          <button
-                            key={option.id}
-                            disabled={isVoting}
-                            onClick={() => handleCastVote(option.id)}
-                            className="p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.12] border border-white/10 hover:border-white/30 text-right flex items-center justify-between gap-3 transition-all duration-200 cursor-pointer group shadow-sm hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <span className="w-7 h-7 rounded-xl bg-white/10 group-hover:bg-white/20 text-white font-black text-xs flex items-center justify-center shrink-0 border border-white/15">
-                                {idx + 1}
-                              </span>
-                              <span className="text-sm font-bold text-white group-hover:text-white truncate">
-                                {option.text}
-                              </span>
-                            </div>
+                      {annMedia.length > 0 && (
+                        <AnnouncementMediaCarousel
+                          media={annMedia}
+                          slideIntervalSec={ann.slideIntervalSec}
+                          accentHex={activeColor.accentHex}
+                          onOpenLightbox={(m, i) => setLightboxState({ media: m, index: i })}
+                        />
+                      )}
 
-                            <div className="text-xs text-muted/70 group-hover:text-white flex items-center gap-1.5 shrink-0">
-                              <span className="text-[10px] font-bold hidden md:inline">صوّت</span>
-                              <div className="w-5 h-5 rounded-full border border-white/30 group-hover:border-white flex items-center justify-center group-hover:bg-white/10">
-                                <div className="w-2.5 h-2.5 rounded-full bg-white opacity-0 group-hover:opacity-100 transition-opacity" />
-                              </div>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    /* Subview 2: User HAS voted OR peeking results -> Show Live Results Bars */
-                    <div className="space-y-3 my-3">
-                      <div className="flex items-center justify-between text-xs text-white/70 mb-1">
-                        <span className="font-bold flex items-center gap-1.5 text-white/90">
-                          <BarChart2 size={14} style={{ color: activeColor.accentHex }} />
-                          <span>النتائج الحية لتصويت الفريق:</span>
-                        </span>
-
-                        {!hasVoted && (
-                          <button
-                            type="button"
-                            onClick={() => setShowResultsOverride(false)}
-                            className="text-white/80 hover:text-white hover:underline text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <Vote size={13} className="text-emerald-400" />
-                            <span>الرجوع وخوض التصويت 🗳️</span>
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="space-y-2.5">
-                        {announcement.poll_data.options.map((option) => {
-                          const total = announcement.poll_data!.totalVotes || 0;
-                          const percentage = total > 0 ? Math.round((option.votes / total) * 100) : 0;
-                          const isMyChoice = userVote?.optionId === option.id;
-
-                          return (
-                            <div
-                              key={option.id}
-                              className={`p-3.5 rounded-2xl border transition-all ${
-                                isMyChoice
-                                  ? 'bg-white/[0.08] border-white/30 shadow-md ring-1'
-                                  : 'bg-white/[0.02] border-white/10'
-                              }`}
-                              style={{
-                                ringColor: isMyChoice ? activeColor.accentHex : undefined
-                              }}
+                      {!hasVoted && !showResultsOverride ? (
+                        <div className="space-y-2.5 my-3">
+                          <div className="flex items-center justify-between text-xs text-white/60 mb-1">
+                            <span className="font-bold">اختر إجابتك للتصويت (صوت واحد لكل عضو):</span>
+                            <button
+                              type="button"
+                              onClick={() => setShowResultsMap(prev => ({ ...prev, [ann.id]: true }))}
+                              className="text-white/80 hover:text-white hover:underline text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
                             >
-                              <div className="flex items-center justify-between gap-2 mb-2">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-sm font-bold text-white">
+                              <BarChart2 size={13} className="text-purple-400" />
+                              <span>عرض النتائج دون تصويت</span>
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {ann.poll_data.options.map((option, idx) => (
+                              <button
+                                key={option.id}
+                                disabled={votingId === ann.id}
+                                onClick={() => handleCastVote(ann, option.id)}
+                                className="p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.12] border border-white/10 hover:border-white/30 text-right flex items-center justify-between gap-3 transition-all duration-200 cursor-pointer group shadow-sm hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <span className="w-7 h-7 rounded-xl bg-white/10 group-hover:bg-white/20 text-white font-black text-xs flex items-center justify-center shrink-0 border border-white/15">
+                                    {idx + 1}
+                                  </span>
+                                  <span className="text-sm font-bold text-white truncate">
                                     {option.text}
                                   </span>
-                                  {isMyChoice && (
-                                    <span
-                                      className="px-2 py-0.5 rounded-md text-[10px] font-black border flex items-center gap-1 shadow-sm"
+                                </div>
+                                <div className="text-xs text-muted/70 group-hover:text-white flex items-center gap-1.5 shrink-0">
+                                  <span className="text-[10px] font-bold hidden md:inline">صوّت</span>
+                                  <div className="w-5 h-5 rounded-full border border-white/30 group-hover:border-white flex items-center justify-center group-hover:bg-white/10">
+                                    <div className="w-2.5 h-2.5 rounded-full bg-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                                  </div>
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-3 my-3">
+                          <div className="flex items-center justify-between text-xs text-white/70 mb-1">
+                            <span className="font-bold flex items-center gap-1.5 text-white/90">
+                              <BarChart2 size={14} style={{ color: activeColor.accentHex }} />
+                              <span>النتائج الحية لتصويت الفريق:</span>
+                            </span>
+                            {!hasVoted && (
+                              <button
+                                type="button"
+                                onClick={() => setShowResultsMap(prev => ({ ...prev, [ann.id]: false }))}
+                                className="text-white/80 hover:text-white hover:underline text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                              >
+                                <Vote size={13} className="text-emerald-400" />
+                                <span>الرجوع وخوض التصويت 🗳️</span>
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="space-y-2.5">
+                            {ann.poll_data.options.map((option) => {
+                              const total = ann.poll_data!.totalVotes || 0;
+                              const percentage = total > 0 ? Math.round((option.votes / total) * 100) : 0;
+                              const isMyChoice = userVote?.optionId === option.id;
+
+                              return (
+                                <div
+                                  key={option.id}
+                                  className={`p-3.5 rounded-2xl border transition-all ${
+                                    isMyChoice
+                                      ? 'bg-white/[0.08] border-white/30 shadow-md'
+                                      : 'bg-white/[0.02] border-white/10'
+                                  }`}
+                                  style={
+                                    isMyChoice
+                                      ? { boxShadow: `0 0 0 1px ${activeColor.accentHex}80` }
+                                      : undefined
+                                  }
+                                >
+                                  <div className="flex items-center justify-between gap-2 mb-2">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="text-sm font-bold text-white">{option.text}</span>
+                                      {isMyChoice && (
+                                        <span
+                                          className="px-2 py-0.5 rounded-md text-[10px] font-black border flex items-center gap-1 shadow-sm"
+                                          style={{
+                                            backgroundColor: `${activeColor.accentHex}30`,
+                                            color: '#ffffff',
+                                            borderColor: `${activeColor.accentHex}60`
+                                          }}
+                                        >
+                                          <Check size={11} />
+                                          <span>اختيارك ✓</span>
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-2 text-xs font-black text-white shrink-0">
+                                      <span className="text-sm font-black" style={{ color: activeColor.accentHex }}>
+                                        {percentage}%
+                                      </span>
+                                      <span className="text-[11px] text-muted font-normal">
+                                        ({option.votes}{' '}
+                                        {option.votes === 1
+                                          ? 'صوت'
+                                          : option.votes === 2
+                                            ? 'صوتان'
+                                            : option.votes <= 10
+                                              ? 'أصوات'
+                                              : 'صوت'})
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden relative">
+                                    <motion.div
+                                      initial={{ width: 0 }}
+                                      animate={{ width: `${percentage}%` }}
+                                      transition={{ duration: 0.6, ease: 'easeOut' }}
+                                      className="h-full rounded-full"
                                       style={{
-                                        backgroundColor: `${activeColor.accentHex}30`,
-                                        color: '#ffffff',
-                                        borderColor: `${activeColor.accentHex}60`
+                                        backgroundColor: activeColor.accentHex,
+                                        boxShadow: `0 0 10px ${activeColor.accentHex}80`
                                       }}
-                                    >
-                                      <Check size={11} />
-                                      <span>اختيارك ✓</span>
-                                    </span>
-                                  )}
+                                    />
+                                  </div>
                                 </div>
+                              );
+                            })}
+                          </div>
 
-                                <div className="flex items-center gap-2 text-xs font-black text-white shrink-0">
-                                  <span className="text-sm font-black" style={{ color: activeColor.accentHex }}>
-                                    {percentage}%
-                                  </span>
-                                  <span className="text-[11px] text-muted font-normal">
-                                    ({option.votes} {option.votes === 1 ? 'صوت' : option.votes === 2 ? 'صوتان' : option.votes <= 10 ? 'أصوات' : 'صوت'})
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* Animated Progress Bar */}
-                              <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden relative">
-                                <motion.div
-                                  initial={{ width: 0 }}
-                                  animate={{ width: `${percentage}%` }}
-                                  transition={{ duration: 0.6, ease: 'easeOut' }}
-                                  className="h-full rounded-full"
-                                  style={{
-                                    backgroundColor: activeColor.accentHex,
-                                    boxShadow: `0 0 10px ${activeColor.accentHex}80`
-                                  }}
-                                />
-                              </div>
+                          {hasVoted && (
+                            <div className="text-[11px] text-emerald-300/90 font-bold flex items-center gap-1.5 pt-1">
+                              <Lock size={12} />
+                              <span>تم حفظ تصويتك بنجاح ولا يمكن تكرار التصويت.</span>
                             </div>
-                          );
-                        })}
-                      </div>
-
-                      {hasVoted && (
-                        <div className="text-[11px] text-emerald-300/90 font-bold flex items-center gap-1.5 pt-1">
-                          <Lock size={12} />
-                          <span>تم حفظ تصويتك بنجاح ولا يمكن تكرار التصويت.</span>
+                          )}
                         </div>
                       )}
                     </div>
                   )}
-                </div>
-              )}
 
-              {/* CASE 3: Q&A / Suggestions */}
-              {isQaMode && announcement.qa_data && (
-                <div className="space-y-4">
-                  {/* Question Banner */}
-                  <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10 shadow-sm flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-300 text-lg shadow-sm">
-                      💡
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-xs font-bold text-amber-300/90 mb-1 flex items-center gap-1.5">
-                        <HelpCircle size={13} />
-                        <span>سؤال الإدارة ومطلوب مشاركة أفكاركم واقتراحاتكم:</span>
+                  {/* CASE 3: Q&A / Suggestions */}
+                  {isQaMode && ann.qa_data && (
+                    <div className="space-y-4">
+                      <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10 shadow-sm flex items-start gap-3">
+                        <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center shrink-0 text-amber-300 text-lg shadow-sm">
+                          💡
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs font-bold text-amber-300/90 mb-1 flex items-center gap-1.5">
+                            <HelpCircle size={13} />
+                            <span>سؤال الإدارة ومطلوب مشاركة أفكاركم واقتراحاتكم:</span>
+                          </div>
+                          <div className="text-sm md:text-base font-black text-white leading-relaxed select-text">
+                            {ann.qa_data.question}
+                          </div>
+                          {annMedia.length > 0 && (
+                            <div className="mt-3">
+                              <AnnouncementMediaCarousel
+                                media={annMedia}
+                                slideIntervalSec={ann.slideIntervalSec}
+                                accentHex={activeColor.accentHex}
+                                onOpenLightbox={(m, i) => setLightboxState({ media: m, index: i })}
+                              />
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-sm md:text-base font-black text-white leading-relaxed select-text">
-                        {announcement.qa_data.question}
-                      </div>
-                      {announcement.imageUrl && (
-                        <div className="relative group inline-block max-w-xl rounded-2xl overflow-hidden border border-white/15 bg-black/40 shadow-2xl mt-3">
-                          <img 
-                            src={announcement.imageUrl} 
-                            alt="مرفق السؤال" 
-                            onClick={() => setShowImageLightbox(true)}
-                            className="max-h-[300px] w-auto max-w-full rounded-2xl object-contain cursor-pointer hover:scale-[1.01] hover:brightness-105 transition-all"
+
+                      <form onSubmit={(e) => handleSubmitSuggestion(e, ann.id)} className="space-y-2">
+                        <div className="flex items-center justify-between text-xs text-white/80">
+                          <span className="font-bold flex items-center gap-1.5">
+                            <Lightbulb size={13} className="text-amber-400" />
+                            <span>
+                              {anonMap[ann.id]
+                                ? 'اكتب إجابتك أو اقتراحك هنا (سيتم الإرسال كمجهول 🕵️ بدون إظهار اسمك):'
+                                : 'اكتب إجابتك أو اقتراحك هنا (ستسجل باسمك فوراً):'}
+                            </span>
+                          </span>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenSuggestionsModal(ann.id)}
+                              className="text-amber-300 hover:text-amber-200 text-[11px] font-bold hover:underline flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <MessageSquare size={12} />
+                              <span>
+                                عرض مقترحات الفريق (
+                                {ann.qa_data.totalResponses || ann.qa_data.suggestions?.length || 0})
+                              </span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                          <input
+                            type="text"
+                            value={suggestionInputMap[ann.id] || ''}
+                            onChange={(e) =>
+                              setSuggestionInputMap(prev => ({ ...prev, [ann.id]: e.target.value }))
+                            }
+                            placeholder={
+                              anonMap[ann.id]
+                                ? 'اكتب اقتراحك بوضوح (سيُرسل كمجهول 🕵️)...'
+                                : 'اكتب اقتراحك بوضوح...'
+                            }
+                            className="flex-1 min-w-[200px] bg-black/40 border border-white/15 focus:border-amber-400 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-amber-400/30 transition-all font-medium"
                           />
-                          <button 
+                          <button
                             type="button"
-                            onClick={() => setShowImageLightbox(true)}
-                            className="absolute bottom-3 left-3 bg-black/80 hover:bg-black text-white px-3 py-1.5 rounded-xl border border-white/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 text-xs font-bold cursor-pointer shadow-lg"
+                            onClick={() =>
+                              setAnonMap(prev => ({ ...prev, [ann.id]: !prev[ann.id] }))
+                            }
+                            className={`px-3.5 py-2.5 rounded-xl border text-xs font-black transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+                              anonMap[ann.id]
+                                ? 'bg-purple-600 text-white border-purple-400 shadow-md shadow-purple-500/25'
+                                : 'bg-white/5 border-white/15 text-muted hover:text-white hover:bg-white/10'
+                            }`}
+                            title="تفعيل أو إلغاء الإرسال كمجهول بدون إظهار اسمك"
                           >
-                            <Maximize2 size={13} />
-                            <span>تكبير الصورة</span>
+                            <span>🕵️</span>
+                            <span>{anonMap[ann.id] ? 'كمجهول ✓' : 'إرسال كمجهول'}</span>
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={
+                              submittingSugId === ann.id ||
+                              !(suggestionInputMap[ann.id] || '').trim()
+                            }
+                            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs transition-all shadow-lg shadow-amber-500/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shrink-0 cursor-pointer"
+                          >
+                            {submittingSugId === ann.id ? (
+                              <span>جاري الإرسال...</span>
+                            ) : (
+                              <>
+                                <span>إرسال</span>
+                                <Send size={13} />
+                              </>
+                            )}
                           </button>
                         </div>
-                      )}
+                      </form>
                     </div>
-                  </div>
+                  )}
 
-                  {/* Submission Form for all users */}
-                  <form onSubmit={handleSubmitSuggestion} className="space-y-2">
-                    <div className="flex items-center justify-between text-xs text-white/80">
-                      <span className="font-bold flex items-center gap-1.5">
-                        <Lightbulb size={13} className="text-amber-400" />
-                        <span>
-                          {sendAsAnonymous
-                            ? 'اكتب إجابتك أو اقتراحك هنا (سيتم الإرسال كمجهول 🕵️ بدون إظهار اسمك):'
-                            : 'اكتب إجابتك أو اقتراحك هنا (ستسجل باسمك فوراً):'}
-                        </span>
+                  {/* Footer */}
+                  <div className="mt-3.5 pt-3 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-muted/80 flex-wrap gap-2">
+                    <span className="flex items-center gap-1.5">
+                      <span>✍️ الناشر:</span>
+                      <strong className="text-white/90 font-bold">{ann.updated_by || 'المانجر'}</strong>
+                    </span>
+
+                    {isPollMode && (
+                      <span className="flex items-center gap-1 font-bold text-white/70">
+                        <Users size={12} className="text-purple-300" />
+                        <span>إجمالي الأصوات: {ann.poll_data?.totalVotes || 0} مشارك</span>
                       </span>
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={handleOpenSuggestionsModal}
-                          className="text-amber-300 hover:text-amber-200 text-[11px] font-bold hover:underline flex items-center gap-1 cursor-pointer transition-colors"
-                        >
-                          <MessageSquare size={12} />
-                          <span>عرض مقترحات الفريق ({announcement.qa_data.totalResponses || announcement.qa_data.suggestions?.length || 0})</span>
-                        </button>
-                      )}
-                    </div>
+                    )}
 
-                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                      <input
-                        type="text"
-                        value={userSuggestionInput}
-                        onChange={(e) => setUserSuggestionInput(e.target.value)}
-                        placeholder={sendAsAnonymous ? 'اكتب اقتراحك بوضوح (سيُرسل كمجهول 🕵️)...' : 'اكتب اقتراحك بوضوح...'}
-                        className="flex-1 min-w-[200px] bg-black/40 border border-white/15 focus:border-amber-400 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-amber-400/30 transition-all font-medium"
-                      />
+                    {isQaMode && isAdmin && (
                       <button
                         type="button"
-                        onClick={() => setSendAsAnonymous(prev => !prev)}
-                        className={`px-3.5 py-2.5 rounded-xl border text-xs font-black transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                          sendAsAnonymous
-                            ? 'bg-purple-600 text-white border-purple-400 shadow-md shadow-purple-500/25'
-                            : 'bg-white/5 border-white/15 text-muted hover:text-white hover:bg-white/10'
-                        }`}
-                        title="تفعيل أو إلغاء الإرسال كمجهول بدون إظهار اسمك"
+                        onClick={() => handleOpenSuggestionsModal(ann.id)}
+                        className="flex items-center gap-1 font-bold text-amber-300 hover:text-amber-200 hover:underline cursor-pointer transition-colors"
                       >
-                        <span>🕵️</span>
-                        <span>{sendAsAnonymous ? 'كمجهول ✓' : 'إرسال كمجهول'}</span>
+                        <MessageSquare size={12} />
+                        <span>
+                          إجمالي الاقتراحات: {ann.qa_data?.totalResponses || ann.qa_data?.suggestions?.length || 0} اقتراح
+                        </span>
                       </button>
-                      <button
-                        type="submit"
-                        disabled={isSubmittingSuggestion || !userSuggestionInput.trim()}
-                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs transition-all shadow-lg shadow-amber-500/20 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shrink-0 cursor-pointer"
-                      >
-                        {isSubmittingSuggestion ? (
-                          <span>جاري الإرسال...</span>
-                        ) : (
-                          <>
-                            <span>إرسال</span>
-                            <Send size={13} />
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </form>
-                </div>
+                    )}
+
+                    {ann.updated_at && (
+                      <span className="font-mono text-[10px] text-muted/70 flex items-center gap-1">
+                        <span>⏱️ آخر تحديث:</span>
+                        <span>
+                          {new Date(ann.updated_at).toLocaleDateString('ar-EG', {
+                            day: 'numeric',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit'
+                          })}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+                </motion.div>
               )}
+            </AnimatePresence>
 
-              {/* Footer with author and timestamp */}
-              <div className="mt-3.5 pt-3 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-muted/80 flex-wrap gap-2">
-                <span className="flex items-center gap-1.5">
-                  <span>✍️ الناشر:</span>
-                  <strong className="text-white/90 font-bold">{announcement.updated_by || 'المانجر'}</strong>
+            {/* Collapsed 1-Line Preview */}
+            {isItemCollapsed && (
+              <div
+                onClick={() => toggleCollapse(ann.id)}
+                className="px-6 py-2.5 bg-black/20 hover:bg-black/30 cursor-pointer flex items-center justify-between gap-4 text-xs text-white/80 transition-colors"
+              >
+                <span className="truncate flex-1 font-medium flex items-center gap-2">
+                  {annMedia.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-md bg-white/10 text-white/80 text-[10px] font-bold flex items-center gap-1 shrink-0">
+                      <ImageIcon size={11} />
+                      <span>{annMedia.length > 1 ? `${annMedia.length} صور / شرائح` : 'صورة مرفقة'}</span>
+                    </span>
+                  )}
+                  {isQaMode ? (
+                    <>
+                      <span className="text-amber-400 font-black">💡 [سؤال ومقترحات]:</span>
+                      <span>{ann.qa_data?.question || ann.message}</span>
+                    </>
+                  ) : isPollMode ? (
+                    <>
+                      <span className="text-purple-400 font-black">🗳️ [تصويت]:</span>
+                      <span>{ann.poll_data?.question || ann.message}</span>
+                    </>
+                  ) : (
+                    <span>{(ann.message || '').split('\n')[0]}</span>
+                  )}
                 </span>
+                <span className="text-[11px] text-primary/80 hover:text-primary underline shrink-0 font-bold">
+                  اضغط لعرض كامل التفاصيل
+                </span>
+              </div>
+            )}
+          </motion.div>
+        );
+      })}
 
-                {isPollMode && (
-                  <span className="flex items-center gap-1 font-bold text-white/70">
-                    <Users size={12} className="text-purple-300" />
-                    <span>إجمالي الأصوات: {announcement.poll_data?.totalVotes || 0} مشارك</span>
-                  </span>
-                )}
+      {/* Modals */}
+      {isEditing && renderEditModal()}
+      {votersModalAnnId && renderVotersModal()}
+      {isAdmin && suggestionsModalAnnId && renderSuggestionsModal()}
+      {isAdmin && viewersModalAnnId && renderViewersModal()}
+      {lightboxState && renderLightboxModal()}
+    </div>
+  );
 
-                {isQaMode && isAdmin && (
-                  <button
-                    type="button"
-                    onClick={handleOpenSuggestionsModal}
-                    className="flex items-center gap-1 font-bold text-amber-300 hover:text-amber-200 hover:underline cursor-pointer transition-colors"
-                  >
-                    <MessageSquare size={12} />
-                    <span>إجمالي الاقتراحات: {announcement.qa_data?.totalResponses || announcement.qa_data?.suggestions?.length || 0} اقتراح</span>
-                  </button>
-                )}
+  // ─── Full-Screen Lightbox Modal (supports multi-slide navigation) ───────────
+  function renderLightboxModal() {
+    if (!lightboxState || lightboxState.media.length === 0) return null;
+    const { media, index } = lightboxState;
+    const item = media[index] || media[0];
+    const hasMultiple = media.length > 1;
 
-                {announcement.updated_at && (
-                  <span className="font-mono text-[10px] text-muted/70 flex items-center gap-1">
-                    <span>⏱️ آخر تحديث:</span>
-                    <span>
-                      {new Date(announcement.updated_at).toLocaleDateString('ar-EG', {
+    return (
+      <div
+        onClick={() => setLightboxState(null)}
+        className="fixed inset-0 z-[20000] flex items-center justify-center p-4 bg-black/92 backdrop-blur-md cursor-pointer animate-fadeIn"
+        dir="rtl"
+      >
+        <div
+          className="relative max-w-5xl max-h-[92vh] flex flex-col items-center"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="w-full flex items-center justify-between gap-4 mb-3 px-1">
+            <div className="flex items-center gap-2 text-xs text-white/85 font-bold">
+              <span>معاينة بالحجم الكامل</span>
+              {hasMultiple && (
+                <span className="px-2 py-0.5 rounded-full bg-white/10 font-mono text-[11px]">
+                  {index + 1} / {media.length}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold"
+                title="فتح في تبويب جديد"
+              >
+                <ExternalLink size={14} />
+                <span>فتح في تبويب مستقل</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setLightboxState(null)}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer"
+                title="إغلاق"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+
+          <div className="relative flex items-center justify-center">
+            {hasMultiple && (
+              <button
+                type="button"
+                onClick={() =>
+                  setLightboxState(prev =>
+                    prev ? { ...prev, index: (prev.index - 1 + prev.media.length) % prev.media.length } : null
+                  )
+                }
+                className="absolute right-3 z-10 w-10 h-10 rounded-full bg-black/75 hover:bg-black text-white border border-white/25 flex items-center justify-center cursor-pointer shadow-xl"
+              >
+                <ChevronRight size={20} />
+              </button>
+            )}
+
+            <img
+              src={item.url}
+              alt={item.caption || 'صورة مكبرة'}
+              className="max-h-[80vh] max-w-[90vw] rounded-2xl border border-white/20 shadow-2xl object-contain bg-black/40"
+            />
+
+            {hasMultiple && (
+              <button
+                type="button"
+                onClick={() =>
+                  setLightboxState(prev =>
+                    prev ? { ...prev, index: (prev.index + 1) % prev.media.length } : null
+                  )
+                }
+                className="absolute left-3 z-10 w-10 h-10 rounded-full bg-black/75 hover:bg-black text-white border border-white/25 flex items-center justify-center cursor-pointer shadow-xl"
+              >
+                <ChevronLeft size={20} />
+              </button>
+            )}
+          </div>
+
+          {item.caption && (
+            <div className="mt-3 px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white font-medium text-center max-w-2xl">
+              {item.caption}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ─── Admin-Only Viewers Modal ───────────────────────────────────────────────
+  function renderViewersModal() {
+    if (!isAdmin || !viewersModalAnnId) return null;
+    const ann = announcements.find(a => a.id === viewersModalAnnId);
+    const viewers = viewsMap[viewersModalAnnId] || [];
+
+    return (
+      <div
+        className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn"
+        dir="rtl"
+        onClick={() => setViewersModalAnnId(null)}
+      >
+        <motion.div
+          initial={{ scale: 0.95, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={{ scale: 0.95, opacity: 0 }}
+          onClick={(e) => e.stopPropagation()}
+          className="bg-[#0f172a] border border-white/20 rounded-3xl p-6 max-w-lg w-full shadow-2xl relative text-white space-y-4 max-h-[85vh] flex flex-col"
+        >
+          <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-sky-500/20 text-sky-300">
+                <Eye size={20} />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-white">سجل مشاهدات الإعلان</h3>
+                <p className="text-xs text-muted truncate max-w-xs">
+                  {ann?.title || 'إعلان شامل'} — إجمالي {viewers.length} مشاهدة فريدة
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setViewersModalAnnId(null)}
+              className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-muted hover:text-white flex items-center justify-center cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+            {viewers.length === 0 ? (
+              <p className="text-center py-8 text-xs text-muted">
+                لم يتم تسجيل أي مشاهدات لهذا الإعلان بعد.
+              </p>
+            ) : (
+              viewers.map((v, idx) => (
+                <div
+                  key={`${v.user_id}-${idx}`}
+                  className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-6 h-6 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/30 flex items-center justify-center text-[10px] font-black shrink-0">
+                      {idx + 1}
+                    </span>
+                    <span className="font-bold text-white truncate">{v.user_name || v.user_id}</span>
+                  </div>
+                  {v.viewed_at && (
+                    <span className="text-[10px] text-muted font-mono shrink-0">
+                      {new Date(v.viewed_at).toLocaleDateString('ar-EG', {
                         day: 'numeric',
                         month: 'short',
                         hour: '2-digit',
                         minute: '2-digit'
                       })}
                     </span>
-                  </span>
-                )}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Collapsed 1-Line Preview Bar */}
-        {isCollapsed && (
-          <div 
-            onClick={toggleCollapse}
-            className="px-6 py-2.5 bg-black/20 hover:bg-black/30 cursor-pointer flex items-center justify-between gap-4 text-xs text-white/80 transition-colors"
-          >
-            <span className="truncate flex-1 font-medium flex items-center gap-2">
-              {announcement.imageUrl && (
-                <span className="px-2 py-0.5 rounded-md bg-white/10 text-white/80 text-[10px] font-bold flex items-center gap-1 shrink-0">
-                  <ImageIcon size={11} />
-                  <span>صورة مرفقة</span>
-                </span>
-              )}
-              {isQaMode ? (
-                <>
-                  <span className="text-amber-400 font-black">💡 [سؤال ومقترحات]:</span>
-                  <span>{announcement.qa_data?.question || announcement.message}</span>
-                </>
-              ) : isPollMode ? (
-                <>
-                  <span className="text-purple-400 font-black">🗳️ [تصويت]:</span>
-                  <span>{announcement.poll_data?.question || announcement.message}</span>
-                </>
-              ) : (
-                <span>{announcement.message.split('\n')[0]}</span>
-              )}
-            </span>
-            <span className="text-[11px] text-primary/80 hover:text-primary underline shrink-0 font-bold">
-              اضغط لعرض كامل التفاصيل
-            </span>
+                  )}
+                </div>
+              ))
+            )}
           </div>
-        )}
-      </motion.div>
 
-      {/* Edit / Create Modal */}
-      {isEditing && renderEditModal()}
-
-      {/* Voters List Modal (Admin/Manager) */}
-      {showVotersModal && renderVotersModal()}
-
-      {/* Suggestions List Modal */}
-      {isAdmin && showSuggestionsListModal && renderSuggestionsModal()}
-
-      {/* Full-Screen Image Lightbox Modal */}
-      {showImageLightbox && announcement.imageUrl && (
-        <div 
-          onClick={() => setShowImageLightbox(false)}
-          className="fixed inset-0 z-[20000] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md cursor-pointer animate-fadeIn"
-          dir="rtl"
-        >
-          <div className="relative max-w-5xl max-h-[92vh] flex flex-col items-center" onClick={e => e.stopPropagation()}>
-            <div className="absolute -top-12 left-0 right-0 flex items-center justify-between z-10 px-2">
-              <span className="text-xs text-white/80 font-bold">معاينة الصورة بالحجم الكامل</span>
-              <div className="flex items-center gap-2">
-                <a
-                  href={announcement.imageUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer flex items-center gap-1.5 text-xs font-bold"
-                  title="فتح في تبويب جديد"
-                >
-                  <ExternalLink size={14} />
-                  <span>فتح في تبويب مستقل</span>
-                </a>
-                <button
-                  onClick={() => setShowImageLightbox(false)}
-                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer"
-                  title="إغلاق"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-            </div>
-            <img 
-              src={announcement.imageUrl} 
-              alt="صورة مكبرة" 
-              className="max-h-[85vh] max-w-full rounded-2xl border border-white/20 shadow-2xl object-contain bg-black/40"
-            />
+          <div className="pt-3 border-t border-white/10 flex justify-end">
+            <button
+              onClick={() => setViewersModalAnnId(null)}
+              className="px-5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold transition-all cursor-pointer"
+            >
+              إغلاق
+            </button>
           </div>
-        </div>
-      )}
-    </div>
-  );
+        </motion.div>
+      </div>
+    );
+  }
 
-  // Render Voters List Modal
+  // ─── Voters List Modal ──────────────────────────────────────────────────────
   function renderVotersModal() {
-    if (!announcement?.is_poll || !announcement.poll_data) return null;
-    const voters = announcement.poll_data.voters || {};
+    const ann = announcements.find(a => a.id === votersModalAnnId);
+    if (!ann?.is_poll || !ann.poll_data) return null;
+    const voters = ann.poll_data.voters || {};
     const voterEntries = Object.entries(voters);
 
     return (
@@ -1340,7 +1794,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
               </div>
             </div>
             <button
-              onClick={() => setShowVotersModal(false)}
+              onClick={() => setVotersModalAnnId(null)}
               className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-muted hover:text-white flex items-center justify-center cursor-pointer"
             >
               <X size={16} />
@@ -1352,7 +1806,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
               <p className="text-center py-8 text-xs text-muted">لم يقم أحد بالتصويت حتى الآن.</p>
             ) : (
               voterEntries.map(([key, v], i) => {
-                const opt = announcement.poll_data?.options.find(o => o.id === v.optionId);
+                const opt = ann.poll_data?.options.find(o => o.id === v.optionId);
                 return (
                   <div key={key} className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2">
@@ -1379,7 +1833,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
 
           <div className="pt-3 border-t border-white/10 flex justify-end">
             <button
-              onClick={() => setShowVotersModal(false)}
+              onClick={() => setVotersModalAnnId(null)}
               className="px-5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold transition-all cursor-pointer"
             >
               إغلاق
@@ -1390,9 +1844,11 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
     );
   }
 
-  // Render Suggestions List Modal (Q&A / Ideas from Supabase)
+  // ─── Suggestions List Modal (Admin only) ────────────────────────────────────
   function renderSuggestionsModal() {
-    if (!isAdmin) return null;
+    if (!isAdmin || !suggestionsModalAnnId) return null;
+    const ann = announcements.find(a => a.id === suggestionsModalAnnId);
+
     return (
       <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn" dir="rtl">
         <motion.div
@@ -1401,7 +1857,6 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
           exit={{ scale: 0.95, opacity: 0 }}
           className="bg-[#0f172a] border border-white/20 rounded-3xl p-6 md:p-8 max-w-2xl w-full shadow-2xl relative text-white space-y-4 max-h-[85vh] flex flex-col"
         >
-          {/* Header */}
           <div className="flex items-center justify-between border-b border-white/10 pb-4 shrink-0">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/30 text-amber-300 flex items-center justify-center shadow-md">
@@ -1415,19 +1870,18 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                   </span>
                 </h3>
                 <p className="text-xs text-muted truncate max-w-md">
-                  {announcement?.qa_data?.question || 'إجابات وأفكار الفريق المباشرة'}
+                  {ann?.qa_data?.question || 'إجابات وأفكار الفريق المباشرة'}
                 </p>
               </div>
             </div>
             <button
-              onClick={() => setShowSuggestionsListModal(false)}
+              onClick={() => setSuggestionsModalAnnId(null)}
               className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-muted hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             >
               <X size={18} />
             </button>
           </div>
 
-          {/* List */}
           <div className="flex-1 overflow-y-auto space-y-2.5 pr-1 min-h-[200px]">
             {isLoadingSuggestions ? (
               <div className="flex flex-col items-center justify-center py-12 text-muted text-xs gap-2">
@@ -1482,11 +1936,10 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
             )}
           </div>
 
-          {/* Footer */}
           <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs text-muted shrink-0">
             <span>💡 مربوط بقاعدة بيانات Supabase وتحديث حي فوراً</span>
             <button
-              onClick={() => setShowSuggestionsListModal(false)}
+              onClick={() => setSuggestionsModalAnnId(null)}
               className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold transition-colors cursor-pointer"
             >
               إغلاق
@@ -1497,7 +1950,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
     );
   }
 
-  // Render Edit / Create Modal
+  // ─── Add / Edit Modal ───────────────────────────────────────────────────────
   function renderEditModal() {
     const previewConfig = COLOR_CONFIGS[formColor] || COLOR_CONFIGS.purple;
 
@@ -1512,33 +1965,34 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
           {/* Modal Header */}
           <div className="flex items-center justify-between border-b border-white/10 pb-4">
             <div className="flex items-center gap-3">
-              <div 
+              <div
                 className="w-11 h-11 rounded-2xl flex items-center justify-center shadow-lg border border-white/10"
                 style={{ backgroundColor: `${previewConfig.accentHex}25`, color: previewConfig.accentHex }}
               >
-                {announcementKind === 'qa' ? <Lightbulb size={22} /> : announcementKind === 'poll' ? <Vote size={22} /> : <Globe2 size={22} />}
+                {announcementKind === 'qa' ? (
+                  <Lightbulb size={22} />
+                ) : announcementKind === 'poll' ? (
+                  <Vote size={22} />
+                ) : (
+                  <Globe2 size={22} />
+                )}
               </div>
               <div>
                 <h3 className="text-lg font-black text-white flex items-center gap-2">
                   <span>
-                    {announcementKind === 'qa'
-                      ? 'طرح سؤال واستقبال اقتراحات الفريق 💡'
-                      : announcementKind === 'poll'
-                        ? 'إنشاء استطلاع رأي وتصويت 🗳️'
-                        : 'إشعار عام لكل الصفحات 📢'}
+                    {editingAnnId ? 'تعديل الإعلان الشامل' : 'إنشاء إعلان شامل جديد'}
                   </span>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
                     Live Broadcast
                   </span>
                 </h3>
                 <p className="text-xs text-muted">
-                  {announcementKind === 'qa'
-                    ? 'سؤال موجه للجميع مع صندوق إدخال فوري وتخزين حي في Supabase'
-                    : 'سيظهر هذا التحديث في شريط علوي موحد لجميع الصفحات والمستخدمين'}
+                  سيظهر هذا الإعلان في شريط علوي موحد لجميع الصفحات والمستخدمين
                 </p>
               </div>
             </div>
             <button
+              type="button"
               onClick={() => setIsEditing(false)}
               className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 text-muted hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             >
@@ -1546,7 +2000,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
             </button>
           </div>
 
-          {/* Mode Switcher Tabs: Standard Text vs Poll vs QA */}
+          {/* Mode Switcher Tabs */}
           <div className="grid grid-cols-3 p-1.5 rounded-2xl bg-[#090d16] border border-white/15 gap-1.5">
             <button
               type="button"
@@ -1558,7 +2012,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
               }`}
             >
               <Megaphone size={14} />
-              <span>إشعار نصي</span>
+              <span>إشعار نصي / صور</span>
             </button>
             <button
               type="button"
@@ -1570,34 +2024,29 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
               }`}
             >
               <Vote size={14} />
-              <span>استطلاع رأي 🗳️</span>
+              <span>استطلاع رأي</span>
             </button>
             <button
               type="button"
               onClick={() => setAnnouncementKind('qa')}
               className={`py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                 announcementKind === 'qa'
-                  ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black shadow-lg'
+                  ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-lg'
                   : 'text-muted hover:text-white hover:bg-white/5'
               }`}
             >
               <Lightbulb size={14} />
-              <span>سؤال ومقترحات 💡</span>
+              <span>سؤال ومقترحات</span>
             </button>
           </div>
 
-          {/* Form */}
           <form onSubmit={handleSave} className="space-y-5">
-            {/* Color Palette Picker */}
+            {/* Color Theme Picker */}
             <div>
-              <label className="block text-xs font-bold text-white/90 mb-2 flex items-center justify-between">
-                <span>اختر لون الإشعار المفضل:</span>
-                <span className="text-[11px] font-normal text-muted">
-                  اللون المختار: <strong className="text-white font-bold">{previewConfig.label}</strong>
-                </span>
+              <label className="block text-xs font-bold text-white/90 mb-2">
+                لون وتصميم شريط الإعلان:
               </label>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
                 {Object.values(COLOR_CONFIGS).map((c) => {
                   const isSelected = formColor === c.id;
                   return (
@@ -1607,14 +2056,16 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                       onClick={() => setFormColor(c.id)}
                       className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all flex items-center gap-2.5 cursor-pointer ${
                         isSelected
-                          ? 'border-white/40 bg-white/10 shadow-lg scale-[1.02] ring-2'
+                          ? 'bg-white/10 shadow-lg scale-[1.02] text-white'
                           : 'border-white/10 bg-white/5 text-muted hover:text-white hover:bg-white/10'
                       }`}
-                      style={{
-                        ...(isSelected ? { ringColor: c.accentHex, borderColor: c.accentHex } : {})
-                      }}
+                      style={
+                        isSelected
+                          ? { borderColor: c.accentHex, boxShadow: `0 0 0 2px ${c.accentHex}55` }
+                          : undefined
+                      }
                     >
-                      <span 
+                      <span
                         className="w-3.5 h-3.5 rounded-full shrink-0 shadow-sm"
                         style={{ backgroundColor: c.accentHex }}
                       />
@@ -1628,7 +2079,6 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
             {/* CASE A: TEXT ANNOUNCEMENT INPUTS */}
             {announcementKind === 'text' && (
               <>
-                {/* Title & Quick Presets */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-xs font-bold text-white/90">عنوان الإشعار:</label>
@@ -1660,7 +2110,6 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                   />
                 </div>
 
-                {/* Message Textarea */}
                 <div>
                   <label className="block text-xs font-bold text-white/90 mb-2">
                     نص الإشعار أو التحديث (يظهر للجميع):
@@ -1668,41 +2117,19 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                   <textarea
                     value={formMessage}
                     onChange={(e) => setFormMessage(e.target.value)}
-                    placeholder="مثال: يرجى العلم أنه تم تحديث خطة عمل يوم السبت وتسليمات مرحلة J4... (يدعم السطور المتعددة والإيموجي)"
-                    rows={5}
+                    placeholder="مثال: يرجى العلم أنه تم تحديث خطة عمل يوم السبت... (يدعم السطور المتعددة والإيموجي)"
+                    rows={4}
                     className="w-full bg-[#090d16] border border-white/15 focus:border-purple-500 rounded-2xl p-4 text-sm text-white focus:outline-none focus:ring-2 focus:ring-purple-500/30 transition-all resize-none leading-relaxed"
-                    autoFocus
                   />
                 </div>
               </>
             )}
 
-            {/* CASE B: POLL ANNOUNCEMENT INPUTS */}
+            {/* CASE B: POLL INPUTS */}
             {announcementKind === 'poll' && (
               <>
-                {/* Title & Poll Presets */}
                 <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-xs font-bold text-white/90">عنوان استطلاع الرأي:</label>
-                    <div className="flex items-center gap-1.5 text-[10px] text-muted overflow-x-auto">
-                      <span>نماذج سريعة:</span>
-                      {[
-                        '🗳️ تصويت الفريق',
-                        '📊 استطلاع رأي عام',
-                        '❓ سؤال للنقاش',
-                        '🎯 تحديد موعد'
-                      ].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setPollTitle(preset)}
-                          className="px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/15 text-white/80 hover:text-white transition-colors cursor-pointer"
-                        >
-                          {preset}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <label className="block text-xs font-bold text-white/90 mb-2">عنوان استطلاع الرأي:</label>
                   <input
                     type="text"
                     value={pollTitle}
@@ -1712,10 +2139,9 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                   />
                 </div>
 
-                {/* Poll Question */}
                 <div>
                   <label className="block text-xs font-bold text-white/90 mb-2">
-                    سؤال التصويت أو موضوع الاستطلاع (الذي سيجيب عليه الفريق):
+                    سؤال التصويت أو موضوع الاستطلاع:
                   </label>
                   <textarea
                     value={pollQuestion}
@@ -1723,20 +2149,17 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                     placeholder="مثال: ما هو الموعد الأنسب لتسليم ملفات مرحلة Middle 3 ليوتيوب؟"
                     rows={2}
                     className="w-full bg-[#090d16] border border-white/15 focus:border-purple-500 rounded-xl p-3 text-sm text-white focus:outline-none focus:ring-2 focus:ring-purple-500/30 transition-all resize-none leading-relaxed font-medium"
-                    autoFocus
                   />
                 </div>
 
-                {/* Poll Options Dynamic List */}
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-bold text-white/90 flex items-center gap-2">
-                      <span>خيارات التصويت (عدد الخيارات المعروضة):</span>
+                      <span>خيارات التصويت:</span>
                       <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 text-white/70">
                         {pollOptions.length} خيارات
                       </span>
                     </label>
-
                     {pollOptions.length < 8 && (
                       <button
                         type="button"
@@ -1744,11 +2167,10 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                         className="px-3 py-1 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 border border-purple-500/30 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
                       >
                         <Plus size={13} />
-                        <span>إضافة خيار إضافي</span>
+                        <span>إضافة خيار</span>
                       </button>
                     )}
                   </div>
-
                   <div className="space-y-2">
                     {pollOptions.map((opt, idx) => (
                       <div key={opt.id} className="flex items-center gap-2">
@@ -1775,39 +2197,15 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                       </div>
                     ))}
                   </div>
-                  <p className="text-[11px] text-muted">
-                    💡 يمكن للأعضاء اختيار واحد فقط من هذه الخيارات، وستظهر النتائج والنسب المئوية فور التصويت.
-                  </p>
                 </div>
               </>
             )}
 
-            {/* CASE C: Q&A / SUGGESTIONS INPUTS */}
+            {/* CASE C: Q&A INPUTS */}
             {announcementKind === 'qa' && (
               <>
-                {/* Title & QA Presets */}
                 <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label className="text-xs font-bold text-white/90">عنوان صندوق الأسئلة والمقترحات:</label>
-                    <div className="flex items-center gap-1.5 text-[10px] text-muted overflow-x-auto">
-                      <span>نماذج سريعة:</span>
-                      {[
-                        '💡 سؤال ومقترحات الفريق',
-                        '🎯 عصف ذهني واقتراحات',
-                        '💬 شاركنا رأيك وفكرتك',
-                        '🚀 تطوير بيئة العمل'
-                      ].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setQaTitle(preset)}
-                          className="px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/15 text-white/80 hover:text-white transition-colors cursor-pointer"
-                        >
-                          {preset}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <label className="block text-xs font-bold text-white/90 mb-2">عنوان صندوق الأسئلة والمقترحات:</label>
                   <input
                     type="text"
                     value={qaTitle}
@@ -1816,178 +2214,174 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                     className="w-full bg-[#090d16] border border-white/15 focus:border-amber-400 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-400/30 transition-all font-bold"
                   />
                 </div>
-
-                {/* QA Question Prompt */}
                 <div>
                   <label className="block text-xs font-bold text-white/90 mb-2">
-                    السؤال أو الموضوع المطلوب جمع اقتراحات وأفكار حوله:
+                    السؤال أو الموضوع المطلوب جمع اقتراحات حوله:
                   </label>
                   <textarea
                     value={qaQuestion}
                     onChange={(e) => setQaQuestion(e.target.value)}
-                    placeholder="مثال: ما هي اقتراحاتكم لتحسين تسليمات ريلز شهر أكتوبر؟ اكتبوا أفكاركم..."
+                    placeholder="مثال: ما هي اقتراحاتكم لتحسين تسليمات الشهر؟"
                     rows={3}
                     className="w-full bg-[#090d16] border border-white/15 focus:border-amber-400 rounded-xl p-3 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-400/30 transition-all resize-none leading-relaxed font-medium"
-                    autoFocus
                   />
-                  <p className="text-[11px] text-muted mt-1.5">
-                    ✨ سيظهر صندوق إدخال فوري للجميع، وتُسجّل ردود الأعضاء في Supabase مع أسمائهم وتحديث فوري.
-                  </p>
                 </div>
               </>
             )}
 
-            {/* Image Attachment (Optional) */}
-            <div className="p-4 rounded-2xl bg-[#090d16] border border-white/15 space-y-3">
-              <div className="flex items-center justify-between">
+            {/* Multi-Image / Animated GIF Uploader & Slideshow Manager */}
+            <div className="p-4 rounded-2xl bg-[#090d16] border border-white/15 space-y-3.5">
+              <div className="flex items-center justify-between flex-wrap gap-2">
                 <label className="text-xs font-bold text-white/90 flex items-center gap-2">
                   <ImageIcon size={16} className="text-purple-400" />
-                  <span>إرفاق صورة بالتحديث / الإعلان (اختياري):</span>
+                  <span>صور وملفات GIF متحركة (صورة واحدة أو عرض شرائح تلقائي):</span>
                 </label>
-                {formImageUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setFormImageUrl('')}
-                    className="text-xs text-rose-400 hover:text-rose-300 font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <Trash2 size={13} />
-                    <span>إزالة الصورة</span>
-                  </button>
-                )}
-              </div>
 
-              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                <input
-                  type="url"
-                  value={formImageUrl}
-                  onChange={(e) => setFormImageUrl(e.target.value)}
-                  placeholder="ضع رابط الصورة هنا (URL) أو ارفع من جهازك..."
-                  className="flex-1 bg-black/40 border border-white/15 focus:border-purple-500 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-white/40 focus:outline-none transition-all font-mono"
-                  dir="ltr"
-                />
-                <label className="px-4 py-2.5 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-300 border border-purple-500/30 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0">
-                  <Upload size={14} />
-                  <span>رفع من الجهاز</span>
+                <label
+                  className={`px-3.5 py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-purple-200 border border-purple-500/35 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                    isUploadingMedia ? 'opacity-60 pointer-events-none' : ''
+                  }`}
+                >
+                  {isUploadingMedia ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" />
+                      <span>جاري الرفع...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={14} />
+                      <span>رفع صور / GIF من الجهاز</span>
+                    </>
+                  )}
                   <input
                     type="file"
                     accept="image/*"
+                    multiple
                     className="hidden"
-                    onChange={handleImageFileUpload}
+                    onChange={handleMediaFilesUpload}
                   />
                 </label>
               </div>
 
-              {formImageUrl && (
-                <div className="relative rounded-2xl overflow-hidden border border-white/15 max-h-52 bg-black/50 flex items-center justify-center p-2">
-                  <img
-                    src={formImageUrl}
-                    alt="معاينة الصورة المرفقة"
-                    className="max-h-48 rounded-xl object-contain shadow-lg"
-                  />
+              {/* Paste URL + optional caption */}
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_0.7fr_auto] gap-2">
+                <input
+                  type="url"
+                  value={newMediaUrl}
+                  onChange={(e) => setNewMediaUrl(e.target.value)}
+                  placeholder="أو الصق رابط صورة / GIF هنا (URL)..."
+                  className="bg-black/40 border border-white/15 focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-white placeholder-white/40 focus:outline-none font-mono"
+                  dir="ltr"
+                />
+                <input
+                  type="text"
+                  value={newMediaCaption}
+                  onChange={(e) => setNewMediaCaption(e.target.value)}
+                  placeholder="تعليق اختياري للشريحة..."
+                  className="bg-black/40 border border-white/15 focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-white placeholder-white/40 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddMediaUrl}
+                  className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Link2 size={13} />
+                  <span>إضافة رابط</span>
+                </button>
+              </div>
+
+              {/* Slideshow interval control (shown when 2+ media items) */}
+              {formMedia.length >= 2 && (
+                <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-purple-500/10 border border-purple-500/25 text-xs">
+                  <span className="flex items-center gap-1.5 text-purple-200 font-bold">
+                    <Clock size={14} className="text-purple-300" />
+                    <span>عرض شرائح تلقائي متكرر ({formMedia.length} شرائح) — مدة كل شريحة:</span>
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <input
+                      type="number"
+                      min={2}
+                      max={30}
+                      value={formSlideInterval}
+                      onChange={(e) => setFormSlideInterval(Math.max(2, Math.min(30, Number(e.target.value) || 5)))}
+                      className="w-16 bg-black/50 border border-purple-400/40 rounded-lg px-2 py-1 text-center text-xs font-black text-white focus:outline-none"
+                    />
+                    <span className="text-[11px] text-purple-200">ثانية</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Uploaded / Added Media Thumbnails with Caption & Reorder */}
+              {formMedia.length > 0 && (
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {formMedia.map((item, idx) => (
+                    <div
+                      key={`${item.url}-${idx}`}
+                      className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10 flex items-center gap-3"
+                    >
+                      <img
+                        src={item.url}
+                        alt={item.caption || `شريحة ${idx + 1}`}
+                        className="w-16 h-14 rounded-lg object-cover bg-black/50 border border-white/15 shrink-0"
+                      />
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="text-[10px] text-white/50 font-mono truncate" dir="ltr">
+                          #{idx + 1} — {item.url}
+                        </div>
+                        <input
+                          type="text"
+                          value={item.caption || ''}
+                          onChange={(e) => handleUpdateMediaCaption(idx, e.target.value)}
+                          placeholder="أضف تعليقاً اختيارياً لهذه الشريحة..."
+                          className="w-full bg-black/40 border border-white/10 focus:border-purple-500 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-white/35 focus:outline-none"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1 shrink-0">
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveMediaItem(idx, -1)}
+                            className="p-1 rounded-md bg-white/5 hover:bg-white/15 text-white/75 disabled:opacity-30 cursor-pointer"
+                            title="تحريك لأعلى"
+                          >
+                            <ArrowUp size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === formMedia.length - 1}
+                            onClick={() => handleMoveMediaItem(idx, 1)}
+                            className="p-1 rounded-md bg-white/5 hover:bg-white/15 text-white/75 disabled:opacity-30 cursor-pointer"
+                            title="تحريك لأسفل"
+                          >
+                            <ArrowDown size={12} />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveMediaItem(idx)}
+                          className="p-1 rounded-md bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 flex items-center justify-center cursor-pointer"
+                          title="إزالة"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
 
-            {/* Live Preview Box */}
-            <div>
-              <div className="text-[11px] font-bold text-muted mb-2 flex items-center gap-1.5">
-                <Sparkles size={12} className="text-amber-400" />
-                <span>
-                  معاينة حية لشكل {announcementKind === 'qa' ? 'صندوق السؤال والمقترحات' : announcementKind === 'poll' ? 'التصويت' : 'الإشعار'} بالألوان المختارة:
-                </span>
-              </div>
-              <div className={`p-4 rounded-2xl border ${previewConfig.bg} ${previewConfig.border} ${previewConfig.glow} transition-all`}>
-                <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2 mb-2">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1 rounded-lg bg-white/10">
-                      {announcementKind === 'qa' ? (
-                        <Lightbulb size={14} style={{ color: previewConfig.accentHex }} />
-                      ) : announcementKind === 'poll' ? (
-                        <Vote size={14} style={{ color: previewConfig.accentHex }} />
-                      ) : (
-                        previewConfig.icon
-                      )}
-                    </div>
-                    <span className={`text-xs font-bold ${previewConfig.titleColor}`}>
-                      {announcementKind === 'qa'
-                        ? (qaTitle || '💡 سؤال ومقترحات الفريق')
-                        : announcementKind === 'poll'
-                          ? (pollTitle || '🗳️ تصويت الفريق')
-                          : (formTitle || '📢 إشعار عام')}
-                    </span>
-                    <span className={`px-2 py-0.2 rounded-full text-[9px] font-bold border ${previewConfig.badge}`}>
-                      {announcementKind === 'qa' ? 'سؤال ومقترحات' : announcementKind === 'poll' ? 'تصويت مباشر' : previewConfig.label}
-                    </span>
-                  </div>
-                  <span className="text-[10px] text-muted">معاينة قبل النشر</span>
-                </div>
-
-                {announcementKind === 'text' ? (
-                  <div className="space-y-3">
-                    <p className="text-xs text-white/90 leading-relaxed whitespace-pre-wrap">
-                      {formMessage || 'هنا سيظهر نص الإشعار العام الذي تكتبه فوراً لجميع أعضاء الفريق...'}
-                    </p>
-                    {formImageUrl && (
-                      <div className="rounded-xl overflow-hidden border border-white/15 max-h-40 bg-black/40 flex items-center justify-center p-1">
-                        <img src={formImageUrl} alt="معاينة" className="max-h-36 rounded-lg object-contain" />
-                      </div>
-                    )}
-                  </div>
-                ) : announcementKind === 'poll' ? (
-                  <div className="space-y-2">
-                    <p className="text-xs font-black text-white">
-                      {pollQuestion || 'سؤال التصويت سيظهر هنا بشكل بارز...'}
-                    </p>
-                    {formImageUrl && (
-                      <div className="rounded-xl overflow-hidden border border-white/15 max-h-36 bg-black/40 flex items-center justify-center p-1">
-                        <img src={formImageUrl} alt="معاينة" className="max-h-32 rounded-lg object-contain" />
-                      </div>
-                    )}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
-                      {pollOptions.map((o, idx) => (
-                        <div key={o.id} className="p-2.5 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-white/80 flex items-center gap-2">
-                          <span className="w-5 h-5 rounded-lg bg-white/10 text-white text-[10px] flex items-center justify-center font-bold">
-                            {idx + 1}
-                          </span>
-                          <span className="truncate">{o.text || `خيار ${idx + 1}`}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="p-3 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-white flex items-center gap-2">
-                      <span className="text-amber-400 font-black">❓ السؤال:</span>
-                      <span className="truncate">{qaQuestion || 'اكتب السؤال هنا...'}</span>
-                    </div>
-                    {formImageUrl && (
-                      <div className="rounded-xl overflow-hidden border border-white/15 max-h-36 bg-black/40 flex items-center justify-center p-1">
-                        <img src={formImageUrl} alt="معاينة" className="max-h-32 rounded-lg object-contain" />
-                      </div>
-                    )}
-                    <div className="flex items-center gap-2 opacity-70">
-                      <div className="flex-1 bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-muted">
-                        اكتب اقتراحك هنا...
-                      </div>
-                      <div className="px-3 py-1.5 rounded-lg bg-amber-500/40 text-[10px] font-bold text-white">
-                        إرسال
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
             {/* Action Buttons */}
             <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/10">
-              {announcement ? (
+              {editingAnnId ? (
                 <button
                   type="button"
-                  onClick={handleDelete}
+                  onClick={() => handleDeleteOne(editingAnnId)}
                   className="px-4 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:border-rose-500/50 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                 >
                   <Trash2 size={14} />
-                  <span>حذف {announcement.is_qa ? 'السؤال' : announcement.is_poll ? 'التصويت' : 'الإشعار'}</span>
+                  <span>حذف هذا الإعلان</span>
                 </button>
               ) : (
                 <div />
@@ -2003,21 +2397,21 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSaving}
+                  disabled={isSaving || isUploadingMedia}
                   className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs font-black shadow-lg shadow-purple-500/30 transition-all disabled:opacity-50 flex items-center gap-2 cursor-pointer"
                 >
                   {isSaving ? (
                     <span>جاري النشر...</span>
                   ) : (
-                    <>
-                      <span>
-                        {announcementKind === 'qa'
+                    <span>
+                      {editingAnnId
+                        ? 'حفظ التعديلات 🚀'
+                        : announcementKind === 'qa'
                           ? 'نشر السؤال وفتح باب الاقتراحات 💡'
                           : announcementKind === 'poll'
                             ? 'نشر استطلاع الرأي والتصويت 🗳️'
                             : 'نشر الإشعار العام لجميع المستخدمين 🚀'}
-                      </span>
-                    </>
+                    </span>
                   )}
                 </button>
               </div>

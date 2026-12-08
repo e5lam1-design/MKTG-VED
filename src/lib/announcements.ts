@@ -152,6 +152,19 @@ export async function deletePageAnnouncement(pageKey: string): Promise<boolean> 
 // ─── Global Announcement (Shows across all pages & tabs) ──────────────────────
 export type AnnouncementColor = 'blue' | 'purple' | 'rose' | 'emerald' | 'amber' | 'cyan' | 'sunset';
 
+export interface AnnouncementMediaItem {
+  url: string;
+  caption?: string;
+}
+
+export interface AnnouncementViewEntry {
+  id?: number;
+  announcement_id: string;
+  user_id: string;
+  user_name: string;
+  viewed_at: string;
+}
+
 export interface PollOption {
   id: string;
   text: string;
@@ -188,10 +201,12 @@ export interface QaData {
 }
 
 export interface GlobalAnnouncement {
-  id?: string;
+  id: string;
   title?: string;
   message: string;
   imageUrl?: string;
+  media?: AnnouncementMediaItem[];
+  slideIntervalSec?: number;
   color: AnnouncementColor;
   is_active: boolean;
   is_poll?: boolean;
@@ -204,11 +219,60 @@ export interface GlobalAnnouncement {
 }
 
 const GLOBAL_KEY = '__global__';
+const MULTI_GLOBAL_PREFIX = '__MULTI_GLOBAL_V1__:';
+const ANNOUNCEMENTS_MEDIA_BUCKET = 'announcements-media';
 
-function parseGlobalMessage(rawMessage: string): { 
-  message: string; 
+function normalizeMedia(media?: AnnouncementMediaItem[], imageUrl?: string): AnnouncementMediaItem[] {
+  const list: AnnouncementMediaItem[] = [];
+  if (Array.isArray(media)) {
+    for (const item of media) {
+      if (item && typeof item.url === 'string' && item.url.trim()) {
+        list.push({
+          url: item.url.trim(),
+          caption: typeof item.caption === 'string' && item.caption.trim() ? item.caption.trim() : undefined
+        });
+      }
+    }
+  }
+  if (list.length === 0 && typeof imageUrl === 'string' && imageUrl.trim()) {
+    list.push({ url: imageUrl.trim() });
+  }
+  return list;
+}
+
+function normalizePollData(raw: any): PollData {
+  const rawOptions = Array.isArray(raw?.options) ? raw.options : [];
+  const voters = typeof raw?.voters === 'object' && raw.voters ? raw.voters : {};
+
+  const options: PollOption[] = rawOptions.map((opt: any, idx: number) => {
+    const optId = String(opt.id || `opt_${idx + 1}`);
+    const votesCount = Object.values(voters).filter((v: any) => v && v.optionId === optId).length;
+    return {
+      id: optId,
+      text: opt.text || '',
+      votes: typeof opt.votes === 'number' && opt.votes > votesCount ? opt.votes : votesCount
+    };
+  });
+
+  const totalVotes = Object.keys(voters).length > 0
+    ? Object.keys(voters).length
+    : options.reduce((sum, o) => sum + (o.votes || 0), 0);
+
+  return {
+    question: raw?.question || '',
+    options,
+    voters,
+    totalVotes,
+    createdAt: raw?.createdAt
+  };
+}
+
+function parseGlobalMessage(rawMessage: string): {
+  message: string;
   imageUrl?: string;
-  is_poll: boolean; 
+  media?: AnnouncementMediaItem[];
+  slideIntervalSec?: number;
+  is_poll: boolean;
   poll_data?: PollData;
   is_qa?: boolean;
   qa_data?: QaData;
@@ -216,13 +280,20 @@ function parseGlobalMessage(rawMessage: string): {
   if (typeof rawMessage === 'string' && rawMessage.trim().startsWith('{')) {
     try {
       const parsed = JSON.parse(rawMessage);
+      const media = normalizeMedia(parsed.media, parsed.imageUrl || parsed.image_url);
+      const primaryImg = media[0]?.url || parsed.imageUrl || parsed.image_url || undefined;
+      const slideIntervalSec = typeof parsed.slideIntervalSec === 'number' && parsed.slideIntervalSec >= 2
+        ? parsed.slideIntervalSec
+        : 5;
 
       // 1. Q&A / Suggestions mode
       if (parsed && (parsed.__is_qa__ === true || parsed.is_qa === true)) {
         const rawSuggestions = Array.isArray(parsed.suggestions) ? parsed.suggestions : [];
         return {
           message: parsed.question || '',
-          imageUrl: parsed.imageUrl || parsed.image_url || undefined,
+          imageUrl: primaryImg,
+          media,
+          slideIntervalSec,
           is_poll: false,
           is_qa: true,
           qa_data: {
@@ -236,43 +307,23 @@ function parseGlobalMessage(rawMessage: string): {
 
       // 2. Poll mode
       if (parsed && (parsed.__is_poll__ === true || parsed.is_poll === true)) {
-        const rawOptions = Array.isArray(parsed.options) ? parsed.options : [];
-        const voters = typeof parsed.voters === 'object' && parsed.voters ? parsed.voters : {};
-        
-        // Recalculate accurately based on voters map
-        const options: PollOption[] = rawOptions.map((opt: any, idx: number) => {
-          const optId = String(opt.id || `opt_${idx + 1}`);
-          const votesCount = Object.values(voters).filter((v: any) => v && v.optionId === optId).length;
-          return {
-            id: optId,
-            text: opt.text || '',
-            votes: typeof opt.votes === 'number' && opt.votes > votesCount ? opt.votes : votesCount
-          };
-        });
-
-        const totalVotes = Object.keys(voters).length > 0 
-          ? Object.keys(voters).length 
-          : options.reduce((sum, o) => sum + (o.votes || 0), 0);
-
         return {
           message: parsed.question || '',
-          imageUrl: parsed.imageUrl || parsed.image_url || undefined,
+          imageUrl: primaryImg,
+          media,
+          slideIntervalSec,
           is_poll: true,
-          poll_data: {
-            question: parsed.question || '',
-            options,
-            voters,
-            totalVotes,
-            createdAt: parsed.createdAt
-          }
+          poll_data: normalizePollData(parsed)
         };
       }
 
-      // 3. Rich text announcement with image
-      if (parsed && (parsed.__is_rich__ === true || parsed.is_rich === true || parsed.imageUrl || parsed.image_url)) {
+      // 3. Rich text announcement with image/media
+      if (parsed && (parsed.__is_rich__ === true || parsed.is_rich === true || parsed.imageUrl || parsed.image_url || Array.isArray(parsed.media))) {
         return {
           message: parsed.text || parsed.message || '',
-          imageUrl: parsed.imageUrl || parsed.image_url || undefined,
+          imageUrl: primaryImg,
+          media,
+          slideIntervalSec,
           is_poll: false,
           is_qa: false
         };
@@ -287,10 +338,85 @@ function parseGlobalMessage(rawMessage: string): {
   };
 }
 
+function parseGlobalRowToList(row: any): GlobalAnnouncement[] {
+  if (!row || row.is_active === false) return [];
+
+  const rawMsg = typeof row.message === 'string' ? row.message : '';
+
+  // Multi-announcement format (__MULTI_GLOBAL_V1__:JSON)
+  if (rawMsg.startsWith(MULTI_GLOBAL_PREFIX)) {
+    try {
+      const payload = JSON.parse(rawMsg.slice(MULTI_GLOBAL_PREFIX.length));
+      const items = Array.isArray(payload) ? payload : Array.isArray(payload?.items) ? payload.items : [];
+      return items
+        .filter((it: any) => it && it.is_active !== false)
+        .map((it: any, idx: number): GlobalAnnouncement => {
+          const media = normalizeMedia(it.media, it.imageUrl || it.image_url);
+          const isPoll = it.is_poll === true && !!it.poll_data;
+          const isQa = it.is_qa === true && !!it.qa_data;
+          return {
+            id: String(it.id || (idx === 0 ? GLOBAL_KEY : `ga_${Date.now()}_${idx}`)),
+            title: it.title || (isQa ? '💡 سؤال ومقترحات الفريق' : isPoll ? '🗳️ استطلاع رأي' : '📢 إشعار عام'),
+            message: it.message || (isQa ? it.qa_data?.question : isPoll ? it.poll_data?.question : '') || '',
+            imageUrl: media[0]?.url || it.imageUrl || undefined,
+            media,
+            slideIntervalSec: typeof it.slideIntervalSec === 'number' && it.slideIntervalSec >= 2 ? it.slideIntervalSec : 5,
+            color: (it.color as AnnouncementColor) || 'purple',
+            is_active: true,
+            is_poll: isPoll,
+            poll_data: isPoll ? normalizePollData(it.poll_data) : undefined,
+            is_qa: isQa,
+            qa_data: isQa
+              ? {
+                  question: it.qa_data.question || it.message || '',
+                  totalResponses: typeof it.qa_data.totalResponses === 'number'
+                    ? it.qa_data.totalResponses
+                    : (Array.isArray(it.qa_data.suggestions) ? it.qa_data.suggestions.length : 0),
+                  suggestions: Array.isArray(it.qa_data.suggestions) ? it.qa_data.suggestions : [],
+                  createdAt: it.qa_data.createdAt
+                }
+              : undefined,
+            updated_by: it.updated_by || row.updated_by,
+            updated_at: it.updated_at || row.updated_at,
+            created_at: it.created_at || row.created_at
+          };
+        });
+    } catch (err) {
+      console.warn('Error parsing multi global announcements:', err);
+    }
+  }
+
+  // Legacy single global announcement -> return as 1-item array with id '__global__'
+  const parsed = parseGlobalMessage(rawMsg);
+  const media = normalizeMedia(parsed.media, row.image_url || row.imageUrl || parsed.imageUrl);
+  const hasContent = !!(parsed.message || parsed.poll_data?.question || parsed.qa_data?.question || media.length > 0);
+  if (!hasContent) return [];
+
+  return [
+    {
+      id: GLOBAL_KEY,
+      title: row.page_label || row.title || (parsed.is_qa ? '💡 سؤال ومقترحات الفريق' : parsed.is_poll ? '🗳️ استطلاع رأي' : '📢 إشعار عام'),
+      message: parsed.message,
+      imageUrl: media[0]?.url || undefined,
+      media,
+      slideIntervalSec: parsed.slideIntervalSec || 5,
+      color: (row.type as AnnouncementColor) || row.color || 'purple',
+      is_active: true,
+      is_poll: parsed.is_poll,
+      poll_data: parsed.poll_data,
+      is_qa: parsed.is_qa,
+      qa_data: parsed.qa_data,
+      updated_by: row.updated_by,
+      updated_at: row.updated_at,
+      created_at: row.created_at
+    }
+  ];
+}
+
 /**
- * Fetch the global announcement that appears on all pages.
+ * Fetch ALL active global announcements (supports both legacy single and multi-announcement format).
  */
-export async function getGlobalAnnouncement(): Promise<GlobalAnnouncement | null> {
+export async function getGlobalAnnouncements(): Promise<GlobalAnnouncement[]> {
   try {
     const { data, error } = await supabase
       .from('page_announcements')
@@ -300,25 +426,10 @@ export async function getGlobalAnnouncement(): Promise<GlobalAnnouncement | null
       .maybeSingle();
 
     if (!error && data) {
-      const parsed = parseGlobalMessage(data.message);
-      return {
-        id: data.id,
-        title: data.page_label || (parsed.is_qa ? '💬 اقتراحات وأسئلة' : parsed.is_poll ? '🗳️ استطلاع رأي' : 'إشعار عام'),
-        message: parsed.message,
-        imageUrl: data.image_url || parsed.imageUrl || undefined,
-        color: (data.type as AnnouncementColor) || 'purple',
-        is_active: data.is_active,
-        is_poll: parsed.is_poll,
-        poll_data: parsed.poll_data,
-        is_qa: parsed.is_qa,
-        qa_data: parsed.qa_data,
-        updated_by: data.updated_by,
-        updated_at: data.updated_at,
-        created_at: data.created_at
-      };
+      return parseGlobalRowToList(data);
     }
   } catch (err) {
-    console.warn('Error reading global announcement:', err);
+    console.warn('Error reading global announcements:', err);
   }
 
   // Fallback to localStorage
@@ -326,98 +437,63 @@ export async function getGlobalAnnouncement(): Promise<GlobalAnnouncement | null
     const local = localStorage.getItem(`announcement_${GLOBAL_KEY}`);
     if (local) {
       const parsed = JSON.parse(local);
-      if (parsed && parsed.is_active !== false) {
-        const msgParsed = parseGlobalMessage(parsed.message);
-        return {
-          id: parsed.id,
-          title: parsed.page_label || parsed.title || (msgParsed.is_qa ? '💬 اقتراحات وأسئلة' : msgParsed.is_poll ? '🗳️ استطلاع رأي' : 'إشعار عام'),
-          message: msgParsed.message,
-          imageUrl: parsed.image_url || parsed.imageUrl || msgParsed.imageUrl || undefined,
-          color: (parsed.type as AnnouncementColor) || parsed.color || 'purple',
-          is_active: parsed.is_active,
-          is_poll: msgParsed.is_poll,
-          poll_data: msgParsed.poll_data,
-          is_qa: msgParsed.is_qa,
-          qa_data: msgParsed.qa_data,
-          updated_by: parsed.updated_by,
-          updated_at: parsed.updated_at,
-          created_at: parsed.created_at
-        };
-      }
+      return parseGlobalRowToList(parsed);
     }
   } catch {}
 
-  return null;
+  return [];
 }
 
 /**
- * Save or update the global announcement for all pages.
+ * Backwards-compatible helper: fetch the first/primary global announcement.
  */
-export async function saveGlobalAnnouncement(
-  announcement: { 
-    title?: string; 
-    message: string; 
-    imageUrl?: string;
-    color: AnnouncementColor;
-    is_poll?: boolean;
-    poll_data?: PollData;
-    is_qa?: boolean;
-    qa_data?: QaData;
-  },
+export async function getGlobalAnnouncement(): Promise<GlobalAnnouncement | null> {
+  const list = await getGlobalAnnouncements();
+  return list[0] || null;
+}
+
+/**
+ * Save the complete array of global announcements using __MULTI_GLOBAL_V1__: prefix.
+ */
+export async function saveGlobalAnnouncements(
+  items: GlobalAnnouncement[],
   userName: string
 ): Promise<{ success: boolean; error?: string }> {
-  let messageToSave = announcement.message.trim();
-  const cleanImageUrl = announcement.imageUrl?.trim() || null;
-
-  if (announcement.is_qa && announcement.qa_data) {
-    messageToSave = JSON.stringify({
-      __is_qa__: true,
-      question: announcement.qa_data.question.trim() || announcement.message.trim(),
-      imageUrl: cleanImageUrl,
-      totalResponses: announcement.qa_data.totalResponses || (announcement.qa_data.suggestions?.length || 0),
-      suggestions: announcement.qa_data.suggestions || [],
-      createdAt: announcement.qa_data.createdAt || new Date().toISOString()
-    });
-  } else if (announcement.is_poll && announcement.poll_data) {
-    messageToSave = JSON.stringify({
-      __is_poll__: true,
-      question: announcement.poll_data.question.trim() || announcement.message.trim(),
-      imageUrl: cleanImageUrl,
-      options: announcement.poll_data.options.map(opt => ({
-        id: opt.id,
-        text: opt.text.trim(),
-        votes: typeof opt.votes === 'number' ? opt.votes : 0
-      })),
-      voters: announcement.poll_data.voters || {},
-      totalVotes: announcement.poll_data.totalVotes || 0,
-      createdAt: announcement.poll_data.createdAt || new Date().toISOString()
-    });
-  } else if (cleanImageUrl) {
-    messageToSave = JSON.stringify({
-      __is_rich__: true,
-      text: announcement.message.trim(),
-      imageUrl: cleanImageUrl
-    });
+  if (!items || items.length === 0) {
+    await deleteGlobalAnnouncement();
+    return { success: true };
   }
 
-  const defaultTitle = announcement.is_qa 
-    ? '💬 اقتراحات وأفكار الفريق' 
-    : announcement.is_poll 
-      ? '🗳️ تصويت عام' 
-      : 'إشعار عام';
+  const now = new Date().toISOString();
+  const normalized: GlobalAnnouncement[] = items.map((item, idx) => {
+    const media = normalizeMedia(item.media, item.imageUrl);
+    return {
+      ...item,
+      id: item.id || (idx === 0 ? GLOBAL_KEY : `ga_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
+      media,
+      imageUrl: media[0]?.url || undefined,
+      slideIntervalSec: typeof item.slideIntervalSec === 'number' && item.slideIntervalSec >= 2 ? item.slideIntervalSec : 5,
+      color: item.color || 'purple',
+      is_active: true,
+      updated_by: item.updated_by || userName || 'المانجر',
+      updated_at: item.updated_at || now
+    };
+  });
+
+  const primary = normalized[0];
+  const messageToSave = MULTI_GLOBAL_PREFIX + JSON.stringify({ items: normalized });
 
   const payload: any = {
     page_key: GLOBAL_KEY,
-    page_label: announcement.title || defaultTitle,
+    page_label: primary.title || '📢 إشعار عام',
     message: messageToSave,
-    image_url: cleanImageUrl,
-    type: announcement.color || 'purple',
+    image_url: primary.media?.[0]?.url || primary.imageUrl || null,
+    type: primary.color || 'purple',
     is_active: true,
     updated_by: userName || 'المانجر',
-    updated_at: new Date().toISOString()
+    updated_at: now
   };
 
-  // Cache locally
   try {
     localStorage.setItem(`announcement_${GLOBAL_KEY}`, JSON.stringify(payload));
   } catch {}
@@ -429,58 +505,221 @@ export async function saveGlobalAnnouncement(
 
     if (error) throw error;
   } catch (err: any) {
-    console.error('Error saving global announcement:', err);
-    return { success: false, error: err?.message || 'فشل في حفظ الإشعار العام' };
+    console.error('Error saving global announcements:', err);
+    return { success: false, error: err?.message || 'فشل في حفظ الإشعارات العامة' };
   }
 
   return { success: true };
 }
 
 /**
- * Cast a vote on the global poll.
- * Strictly guarantees that each user can vote ONLY ONCE.
+ * Backwards-compatible helper: save or update the primary global announcement.
+ */
+export async function saveGlobalAnnouncement(
+  announcement: {
+    id?: string;
+    title?: string;
+    message: string;
+    imageUrl?: string;
+    media?: AnnouncementMediaItem[];
+    slideIntervalSec?: number;
+    color: AnnouncementColor;
+    is_poll?: boolean;
+    poll_data?: PollData;
+    is_qa?: boolean;
+    qa_data?: QaData;
+  },
+  userName: string
+): Promise<{ success: boolean; error?: string }> {
+  const existing = await getGlobalAnnouncements();
+  const targetId = announcement.id || existing[0]?.id || GLOBAL_KEY;
+  const media = normalizeMedia(announcement.media, announcement.imageUrl);
+  const updatedItem: GlobalAnnouncement = {
+    id: targetId,
+    title: announcement.title,
+    message: announcement.message.trim(),
+    imageUrl: media[0]?.url || undefined,
+    media,
+    slideIntervalSec: announcement.slideIntervalSec || 5,
+    color: announcement.color || 'purple',
+    is_active: true,
+    is_poll: announcement.is_poll,
+    poll_data: announcement.poll_data,
+    is_qa: announcement.is_qa,
+    qa_data: announcement.qa_data,
+    updated_by: userName || 'المانجر',
+    updated_at: new Date().toISOString()
+  };
+
+  const idx = existing.findIndex(a => a.id === targetId);
+  const nextList = idx >= 0
+    ? existing.map((a, i) => (i === idx ? updatedItem : a))
+    : [updatedItem, ...existing];
+
+  return saveGlobalAnnouncements(nextList, userName);
+}
+
+/**
+ * Upload an image or animated GIF directly to Supabase Storage bucket 'announcements-media'.
+ * Preserves GIF animations and PNG transparency without canvas re-encoding.
+ */
+export async function uploadAnnouncementMedia(file: File): Promise<{ url?: string; error?: string }> {
+  if (!file || !file.type.startsWith('image/')) {
+    return { error: 'يرجى اختيار ملف صورة أو GIF صالح (PNG, JPG, WebP, GIF)' };
+  }
+
+  const MAX_BYTES = 15 * 1024 * 1024; // 15 MB
+  if (file.size > MAX_BYTES) {
+    return { error: 'حجم الملف كبير جداً (الحد الأقصى 15 ميجابايت)' };
+  }
+
+  try {
+    const ext = (file.name.split('.').pop() || file.type.split('/')[1] || 'png')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '') || 'png';
+    const filePath = `global/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from(ANNOUNCEMENTS_MEDIA_BUCKET)
+      .upload(filePath, file, {
+        contentType: file.type,
+        cacheControl: '31536000',
+        upsert: false
+      });
+
+    if (uploadError) {
+      return { error: uploadError.message || 'فشل رفع الصورة إلى التخزين السحابي' };
+    }
+
+    const { data: pubData } = supabase.storage
+      .from(ANNOUNCEMENTS_MEDIA_BUCKET)
+      .getPublicUrl(filePath);
+
+    if (!pubData?.publicUrl) {
+      return { error: 'تم الرفع ولكن تعذر الحصول على الرابط العام للصورة' };
+    }
+
+    return { url: pubData.publicUrl };
+  } catch (err: any) {
+    return { error: err?.message || 'حدث خطأ أثناء رفع الصورة' };
+  }
+}
+
+/**
+ * Record a unique view for a logged-in user on a specific global announcement.
+ */
+export async function recordAnnouncementView(
+  announcementId: string,
+  userId: string,
+  userName: string
+): Promise<void> {
+  if (!announcementId || !userId || userId === 'anon') return;
+  try {
+    await supabase
+      .from('global_announcement_views')
+      .upsert(
+        [
+          {
+            announcement_id: announcementId,
+            user_id: String(userId).trim(),
+            user_name: userName || 'مستخدم',
+            viewed_at: new Date().toISOString()
+          }
+        ],
+        { onConflict: 'announcement_id,user_id', ignoreDuplicates: true }
+      );
+  } catch (err) {
+    console.warn('Error recording announcement view:', err);
+  }
+}
+
+/**
+ * Fetch view lists grouped by announcement_id.
+ * IMPORTANT: Only call this for admin users!
+ */
+export async function getAnnouncementViewsMap(
+  announcementIds: string[]
+): Promise<Record<string, AnnouncementViewEntry[]>> {
+  const result: Record<string, AnnouncementViewEntry[]> = {};
+  if (!announcementIds || announcementIds.length === 0) return result;
+
+  try {
+    const { data, error } = await supabase
+      .from('global_announcement_views')
+      .select('id, announcement_id, user_id, user_name, viewed_at')
+      .in('announcement_id', announcementIds)
+      .order('viewed_at', { ascending: false });
+
+    if (!error && Array.isArray(data)) {
+      for (const row of data) {
+        const key = String(row.announcement_id);
+        if (!result[key]) result[key] = [];
+        result[key].push({
+          id: row.id,
+          announcement_id: key,
+          user_id: String(row.user_id),
+          user_name: row.user_name || 'مستخدم',
+          viewed_at: row.viewed_at
+        });
+      }
+    }
+  } catch (err) {
+    console.warn('Error fetching announcement views:', err);
+  }
+
+  return result;
+}
+
+/**
+ * Cast a vote on a global poll.
+ * Strictly guarantees that each user can vote ONLY ONCE per poll.
  */
 export async function castPollVote(
   optionId: string,
   userKey: string,
-  userName: string
+  userName: string,
+  announcementId?: string
 ): Promise<{ success: boolean; pollData?: PollData; error?: string }> {
   try {
-    const latest = await getGlobalAnnouncement();
+    const list = await getGlobalAnnouncements();
+    const targetIdx = announcementId
+      ? list.findIndex(a => a.id === announcementId)
+      : list.findIndex(a => a.is_poll && a.poll_data);
+
+    if (targetIdx < 0) {
+      return { success: false, error: 'التصويت غير متاح أو تم حذفه' };
+    }
+
+    const latest = list[targetIdx];
     if (!latest || !latest.is_poll || !latest.poll_data) {
       return { success: false, error: 'التصويت غير متاح أو تم حذفه' };
     }
 
     const poll = { ...latest.poll_data };
     const voters = { ...(poll.voters || {}) };
-
     const cleanKey = String(userKey).trim().toLowerCase();
-    
-    // Check if user already voted (case-insensitive key match)
+
     const existing = Object.keys(voters).some(k => k.toLowerCase() === cleanKey);
     if (existing) {
-      return { 
-        success: false, 
-        error: 'لقد قمت بالتصويت بالفعل مسبقاً! كل عضو له صوت واحد فقط.', 
-        pollData: poll 
+      return {
+        success: false,
+        error: 'لقد قمت بالتصويت بالفعل مسبقاً! كل عضو له صوت واحد فقط.',
+        pollData: poll
       };
     }
 
-    // Record the vote
     voters[cleanKey] = {
       optionId,
       voterName: userName || 'عضو بالفريق',
       votedAt: new Date().toISOString()
     };
 
-    // Recalculate votes for all options accurately
     const updatedOptions = poll.options.map(opt => {
       const count = Object.values(voters).filter(v => v.optionId === opt.id).length;
       return { ...opt, votes: count };
     });
 
     const totalVotes = Object.keys(voters).length;
-
     const updatedPollData: PollData = {
       ...poll,
       options: updatedOptions,
@@ -488,17 +727,11 @@ export async function castPollVote(
       totalVotes
     };
 
-    const res = await saveGlobalAnnouncement(
-      {
-        title: latest.title,
-        message: updatedPollData.question,
-        color: latest.color,
-        is_poll: true,
-        poll_data: updatedPollData
-      },
-      latest.updated_by || userName
+    const nextList = list.map((item, idx) =>
+      idx === targetIdx ? { ...item, poll_data: updatedPollData } : item
     );
 
+    const res = await saveGlobalAnnouncements(nextList, latest.updated_by || userName);
     if (!res.success) {
       return { success: false, error: res.error || 'فشل في حفظ التصويت' };
     }
@@ -511,11 +744,23 @@ export async function castPollVote(
 }
 
 /**
- * Reset all votes in the global poll (Admin / Manager only).
+ * Reset all votes in a global poll (Admin / Manager only).
  */
-export async function resetPollVotes(userName: string): Promise<{ success: boolean; error?: string }> {
+export async function resetPollVotes(
+  userName: string,
+  announcementId?: string
+): Promise<{ success: boolean; error?: string }> {
   try {
-    const latest = await getGlobalAnnouncement();
+    const list = await getGlobalAnnouncements();
+    const targetIdx = announcementId
+      ? list.findIndex(a => a.id === announcementId)
+      : list.findIndex(a => a.is_poll && a.poll_data);
+
+    if (targetIdx < 0) {
+      return { success: false, error: 'لا يوجد استطلاع رأي نشط لتصفيره' };
+    }
+
+    const latest = list[targetIdx];
     if (!latest || !latest.is_poll || !latest.poll_data) {
       return { success: false, error: 'لا يوجد استطلاع رأي نشط لتصفيره' };
     }
@@ -527,23 +772,18 @@ export async function resetPollVotes(userName: string): Promise<{ success: boole
       totalVotes: 0
     };
 
-    return await saveGlobalAnnouncement(
-      {
-        title: latest.title,
-        message: updatedPollData.question,
-        color: latest.color,
-        is_poll: true,
-        poll_data: updatedPollData
-      },
-      userName
+    const nextList = list.map((item, idx) =>
+      idx === targetIdx ? { ...item, poll_data: updatedPollData } : item
     );
+
+    return await saveGlobalAnnouncements(nextList, userName);
   } catch (err: any) {
     return { success: false, error: err.message || 'حدث خطأ أثناء تصفير الأصوات' };
   }
 }
 
 /**
- * Delete (or deactivate) the global announcement.
+ * Delete (or deactivate) all global announcements.
  */
 export async function deleteGlobalAnnouncement(): Promise<boolean> {
   try {
@@ -570,14 +810,15 @@ export async function deleteGlobalAnnouncement(): Promise<boolean> {
 }
 
 /**
- * Submit an answer / suggestion to the global broadcast Q&A.
+ * Submit an answer / suggestion to a global broadcast Q&A.
  * Saves directly into the dedicated Supabase table 'broadcast_suggestions'
  * and updates qa_data inside page_announcements for real-time sync.
  */
 export async function submitBroadcastSuggestion(
   response: string,
   userKey: string,
-  userName: string
+  userName: string,
+  announcementId: string = GLOBAL_KEY
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const cleanResponse = response.trim();
@@ -585,7 +826,10 @@ export async function submitBroadcastSuggestion(
       return { success: false, error: 'يرجى كتابة اقتراحك أو إجابتك أولاً' };
     }
 
-    const latest = await getGlobalAnnouncement();
+    const list = await getGlobalAnnouncements();
+    const targetIdx = list.findIndex(a => a.id === announcementId);
+    const latest = targetIdx >= 0 ? list[targetIdx] : list.find(a => a.is_qa);
+    const effectiveBroadcastId = latest?.id || announcementId || GLOBAL_KEY;
     const questionText = (latest?.is_qa && latest.qa_data?.question) || latest?.message || '';
 
     // 1. Insert into Supabase table 'broadcast_suggestions'
@@ -594,7 +838,7 @@ export async function submitBroadcastSuggestion(
         .from('broadcast_suggestions')
         .insert([
           {
-            broadcast_id: '__global__',
+            broadcast_id: effectiveBroadcastId,
             question: questionText,
             user_id: userKey,
             user_name: userName || 'عضو بالفريق',
@@ -623,16 +867,11 @@ export async function submitBroadcastSuggestion(
         totalResponses: (latest.qa_data.totalResponses || existing.length) + 1
       };
 
-      await saveGlobalAnnouncement(
-        {
-          title: latest.title,
-          message: latest.message,
-          color: latest.color,
-          is_qa: true,
-          qa_data: updatedQaData
-        },
-        latest.updated_by || userName
+      const nextList = list.map(item =>
+        item.id === latest.id ? { ...item, qa_data: updatedQaData } : item
       );
+
+      await saveGlobalAnnouncements(nextList, latest.updated_by || userName);
     }
 
     return { success: true };
@@ -643,10 +882,10 @@ export async function submitBroadcastSuggestion(
 }
 
 /**
- * Fetch all submitted suggestions for the active broadcast.
+ * Fetch all submitted suggestions for a specific broadcast.
  * Reads from Supabase table 'broadcast_suggestions' with fallback to qa_data.
  */
-export async function fetchBroadcastSuggestions(broadcastId: string = '__global__'): Promise<SuggestionEntry[]> {
+export async function fetchBroadcastSuggestions(broadcastId: string = GLOBAL_KEY): Promise<SuggestionEntry[]> {
   try {
     const { data, error } = await supabase
       .from('broadcast_suggestions')
@@ -667,11 +906,12 @@ export async function fetchBroadcastSuggestions(broadcastId: string = '__global_
     console.warn('Error fetching from broadcast_suggestions table:', err);
   }
 
-  // Fallback to qa_data inside latest announcement
+  // Fallback to qa_data inside matching announcement
   try {
-    const latest = await getGlobalAnnouncement();
-    if (latest?.is_qa && latest.qa_data?.suggestions) {
-      return latest.qa_data.suggestions;
+    const list = await getGlobalAnnouncements();
+    const match = list.find(a => a.id === broadcastId) || list.find(a => a.is_qa);
+    if (match?.is_qa && match.qa_data?.suggestions) {
+      return match.qa_data.suggestions;
     }
   } catch {}
 
@@ -681,7 +921,10 @@ export async function fetchBroadcastSuggestions(broadcastId: string = '__global_
 /**
  * Delete a specific suggestion (Admin / Manager only).
  */
-export async function deleteBroadcastSuggestion(suggestionId: string): Promise<boolean> {
+export async function deleteBroadcastSuggestion(
+  suggestionId: string,
+  announcementId: string = GLOBAL_KEY
+): Promise<boolean> {
   try {
     await supabase
       .from('broadcast_suggestions')
@@ -691,26 +934,28 @@ export async function deleteBroadcastSuggestion(suggestionId: string): Promise<b
 
   // Also remove from qa_data if present
   try {
-    const latest = await getGlobalAnnouncement();
-    if (latest?.is_qa && latest.qa_data?.suggestions) {
-      const filtered = latest.qa_data.suggestions.filter(s => s.id !== suggestionId);
-      await saveGlobalAnnouncement(
-        {
-          title: latest.title,
-          message: latest.message,
-          color: latest.color,
-          is_qa: true,
-          qa_data: {
-            ...latest.qa_data,
-            suggestions: filtered,
-            totalResponses: Math.max(0, (latest.qa_data.totalResponses || 1) - 1)
-          }
-        },
-        latest.updated_by || 'المانجر'
-      );
+    const list = await getGlobalAnnouncements();
+    const targetIdx = list.findIndex(a => a.id === announcementId);
+    if (targetIdx >= 0) {
+      const latest = list[targetIdx];
+      if (latest?.is_qa && latest.qa_data?.suggestions) {
+        const filtered = latest.qa_data.suggestions.filter(s => s.id !== suggestionId);
+        const nextList = list.map((item, idx) =>
+          idx === targetIdx
+            ? {
+                ...item,
+                qa_data: {
+                  ...latest.qa_data!,
+                  suggestions: filtered,
+                  totalResponses: Math.max(0, (latest.qa_data!.totalResponses || 1) - 1)
+                }
+              }
+            : item
+        );
+        await saveGlobalAnnouncements(nextList, latest.updated_by || 'المانجر');
+      }
     }
   } catch {}
 
   return true;
 }
-

@@ -24,7 +24,10 @@ import {
 import { supabase } from '../lib/supabase';
 import { toast } from '../lib/toast';
 import { sortTasksByChunkAscending } from '../lib/chunkSort';
+import { getTargetStage26 } from '../lib/stageHelpers';
 import op27Data from '../data/op27_tasks.json';
+
+export { getTargetStage26 };
 
 interface TaskItem {
   id: string;
@@ -54,59 +57,29 @@ export interface Op27ViewProps {
   onNavigateToStage?: (gid: string, label: string, uniqueKey?: string) => void;
   onExecuteMergeToStage?: (mergedItem: any, targetStageGid: string, combinedNames: string) => void;
   onExecuteSingleTransfer?: (taskItem: any, isAdd: boolean) => void;
+  onSendToMarag3at?: (taskItem: any, isAdd: boolean) => void;
+  marag3atKeys?: Set<string>;
   youtubeItems?: { [gid: string]: any[] };
   isMarag3atMode?: boolean;
 }
 
-export const getTargetStage26 = (item: any) => {
-  const code = String(item?.stageCode || '').toUpperCase().trim();
-  const stage = String(item?.stage || '').toUpperCase().trim();
-  const full = String(item?.fullName || item?.filingName || item?.name || item?.course || '').toUpperCase();
-  const combined = `${code} | ${stage} | ${full}`;
-
-  // 1. Check exact stageCode first (highest priority and precision matching Supabase stage tables)
-  if (code === 'S1') return { gid: '1640460225', label: 'Senior 1', year: 's1' };
-  if (code === 'S2') return { gid: '595027661', label: 'Senior 2', year: 's2' };
-  if (code === 'S3') return { gid: '286303232', label: 'Senior 3', year: 's3' };
-  if (code === 'M1') return { gid: '458352282', label: 'Middle 1', year: 'm1' };
-  if (code === 'M2') return { gid: '2113852114', label: 'Middle 2', year: 'm2' };
-  if (code === 'M3') return { gid: '2089699920', label: 'Middle 3', year: 'm3' };
-  if (code === 'J4') return { gid: '497207661', label: 'Junior 4', year: 'j4' };
-  if (code === 'J5') return { gid: '96752860', label: 'Junior 5', year: 'j5' };
-  if (code === 'J6') return { gid: '346788121', label: 'Junior 6', year: 'j6' };
-
-  // 2. Check stage names (Senior / Secondary / Middle / Preparatory / Junior / Primary)
-  if (stage.includes('SECONDARY 3') || stage.includes('SENIOR 3') || combined.includes('SENIOR 3') || combined.includes('SECONDARY 3') || combined.includes('ثالثة ثانوي') || combined.includes('3RD SEC') || /[\b\-_]S3[\b\-_]/.test(combined) || combined.startsWith('S3-')) {
-    return { gid: '286303232', label: 'Senior 3', year: 's3' };
+export const matchesStageFilter = (t: Pick<TaskItem, 'stage' | 'stageCode' | 'filingName'>, stageFilter: string): boolean => {
+  if (stageFilter === 'All') return true;
+  const fields = [
+    String(t.stage || '').trim(),
+    String(t.stageCode || '').trim(),
+    String(t.filingName || '').trim(),
+  ];
+  if (stageFilter === 'GROUP:JUNIOR') {
+    return fields.some(f => /junior|^j[456]\b|-j[456]-/i.test(f));
   }
-  if (stage.includes('SECONDARY 2') || stage.includes('SENIOR 2') || combined.includes('SENIOR 2') || combined.includes('SECONDARY 2') || combined.includes('ثانية ثانوي') || combined.includes('2ND SEC') || /[\b\-_]S2[\b\-_]/.test(combined) || combined.startsWith('S2-')) {
-    return { gid: '595027661', label: 'Senior 2', year: 's2' };
+  if (stageFilter === 'GROUP:MIDDLE') {
+    return fields.some(f => /middle|^m[123]\b|-m[123]-/i.test(f));
   }
-  if (stage.includes('SECONDARY 1') || stage.includes('SENIOR 1') || combined.includes('SENIOR 1') || combined.includes('SECONDARY 1') || combined.includes('أولى ثانوي') || combined.includes('اولي ثانوي') || combined.includes('1ST SEC') || /[\b\-_]S1[\b\-_]/.test(combined) || combined.startsWith('S1-')) {
-    return { gid: '1640460225', label: 'Senior 1', year: 's1' };
+  if (stageFilter === 'GROUP:SENIOR') {
+    return fields.some(f => /senior|^s[123]\b|-s[123]-/i.test(f));
   }
-
-  if (stage.includes('MIDDLE 3') || stage.includes('PREPARATORY 3') || combined.includes('MIDDLE 3') || combined.includes('ثالثة إعدادي') || combined.includes('ثالثة اعدادي') || /[\b\-_]M3[\b\-_]/.test(combined) || combined.startsWith('M3-')) {
-    return { gid: '2089699920', label: 'Middle 3', year: 'm3' };
-  }
-  if (stage.includes('MIDDLE 2') || stage.includes('PREPARATORY 2') || combined.includes('MIDDLE 2') || combined.includes('ثانية إعدادي') || combined.includes('ثانية اعدادي') || /[\b\-_]M2[\b\-_]/.test(combined) || combined.startsWith('M2-')) {
-    return { gid: '2113852114', label: 'Middle 2', year: 'm2' };
-  }
-  if (stage.includes('MIDDLE 1') || stage.includes('PREPARATORY 1') || combined.includes('MIDDLE 1') || combined.includes('أولى إعدادي') || combined.includes('اولي اعدادي') || /[\b\-_]M1[\b\-_]/.test(combined) || combined.startsWith('M1-')) {
-    return { gid: '458352282', label: 'Middle 1', year: 'm1' };
-  }
-
-  if (stage.includes('JUNIOR 6') || stage.includes('PRIMARY 6') || combined.includes('JUNIOR 6') || combined.includes('سادسة ابتدائي') || /[\b\-_]J6[\b\-_]/.test(combined) || combined.startsWith('J6-')) {
-    return { gid: '346788121', label: 'Junior 6', year: 'j6' };
-  }
-  if (stage.includes('JUNIOR 5') || stage.includes('PRIMARY 5') || combined.includes('JUNIOR 5') || combined.includes('خامسة ابتدائي') || /[\b\-_]J5[\b\-_]/.test(combined) || combined.startsWith('J5-')) {
-    return { gid: '96752860', label: 'Junior 5', year: 'j5' };
-  }
-  if (stage.includes('JUNIOR 4') || stage.includes('PRIMARY 4') || combined.includes('JUNIOR 4') || combined.includes('رابعة ابتدائي') || /[\b\-_]J4[\b\-_]/.test(combined) || combined.startsWith('J4-')) {
-    return { gid: '497207661', label: 'Junior 4', year: 'j4' };
-  }
-
-  return { gid: '1640460225', label: 'Senior 1', year: 's1' };
+  return t.stage === stageFilter;
 };
 
 const BunnyLinkPill: React.FC<{ task: TaskItem }> = ({ task }) => {
@@ -200,6 +173,8 @@ export const Op27View: React.FC<Op27ViewProps> = ({
   onNavigateToStage, 
   onExecuteMergeToStage,
   onExecuteSingleTransfer,
+  onSendToMarag3at,
+  marag3atKeys,
   youtubeItems,
   isMarag3atMode = false
 }) => {
@@ -460,6 +435,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
   const teachersWithCounts = useMemo(() => {
     const countsMap = new Map<string, { count: number; code?: string; subject?: string }>();
     modeTasks.forEach(t => {
+      if (!matchesStageFilter(t, stageFilter)) return;
       if (t.teacher && t.teacher !== '---') {
         const existing = countsMap.get(t.teacher) || { count: 0, code: t.teacherCode, subject: t.subject };
         existing.count += 1;
@@ -469,7 +445,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
     return Array.from(countsMap.entries())
       .map(([teacher, info]) => ({ teacher, count: info.count, code: info.code, subject: info.subject }))
       .sort((a, b) => a.teacher.localeCompare(b.teacher, 'ar'));
-  }, [modeTasks]);
+  }, [modeTasks, stageFilter]);
 
   const teachersList = useMemo(() => {
     return teachersWithCounts.map(t => t.teacher);
@@ -498,7 +474,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
       }
 
       // Stage
-      if (stageFilter !== 'All' && t.stage !== stageFilter) return false;
+      if (!matchesStageFilter(t, stageFilter)) return false;
 
       // Teacher
       if (teacherFilter !== 'All' && t.teacher !== teacherFilter) return false;
@@ -936,6 +912,9 @@ export const Op27View: React.FC<Op27ViewProps> = ({
             className="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none focus:border-blue-500 cursor-pointer"
           >
             <option value="All" className="bg-[#0b1019] text-white">كل المراحل</option>
+            <option value="GROUP:JUNIOR" className="bg-[#0b1019] text-blue-300 font-bold">كل Junior (الابتدائي)</option>
+            <option value="GROUP:MIDDLE" className="bg-[#0b1019] text-blue-300 font-bold">كل Middle (الإعدادي)</option>
+            <option value="GROUP:SENIOR" className="bg-[#0b1019] text-blue-300 font-bold">كل Senior (الثانوي)</option>
             {stagesList.map(st => (
               <option key={st} value={st} className="bg-[#0b1019] text-white">{st}</option>
             ))}
@@ -1224,12 +1203,12 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                       )}
                     </div>
                   </th>
-                  <th className="w-[8%] px-3 py-5 text-center text-purple-400 font-black arabic-text">
-                    نشر يوتيوب
+                  <th className="w-[10%] px-3 py-5 text-center text-purple-400 font-black arabic-text">
+                    {isMarag3atMode ? 'نشر اليوتيوب لوحدها' : 'نشر يوتيوب'}
                   </th>
-                  <th id="tour-merge-col" className="w-[6%] px-3 py-5 text-center text-purple-400 font-black arabic-text">
+                  <th id="tour-merge-col" className="w-[8%] px-3 py-5 text-center text-purple-400 font-black arabic-text">
                     <div className="flex items-center justify-center gap-1.5">
-                      <span>{isMarag3atMode ? 'مراجعة 📚' : 'تجميعة 🔗'}</span>
+                      <span>{isMarag3atMode ? 'مراجعة تتجمع 📚' : 'تجميعة 🔗'}</span>
                       {selectedTasks.length > 0 && (
                         <span className="w-5 h-5 rounded-full bg-purple-600 text-white text-[10px] font-black flex items-center justify-center shadow-lg shadow-purple-600/50 animate-bounce">
                           {selectedTasks.length}
@@ -1323,23 +1302,44 @@ export const Op27View: React.FC<Op27ViewProps> = ({
 
                       {/* Publish Youtube Column */}
                       <td className="px-3 py-5 text-center">
-                        <button
-                          onClick={() => {
-                            if (onExecuteSingleTransfer) {
-                              onExecuteSingleTransfer(task, !isTransferred);
-                            } else {
-                              handleSingleTransfer(task);
-                            }
-                          }}
-                          className={`w-11 h-11 rounded-2xl border flex items-center justify-center mx-auto transition-all hover:scale-110 active:scale-95 cursor-pointer shadow-md group/yt ${
-                            isTransferred
-                              ? 'bg-purple-600/30 border-purple-400 text-purple-300 shadow-[0_0_20px_rgba(168,85,247,0.5)] ring-2 ring-purple-400/60'
-                              : 'bg-white/5 border-white/10 hover:bg-purple-600/20 hover:border-purple-500/40 text-muted hover:text-purple-300'
-                          }`}
-                          title={isTransferred ? "تم وضعه فى شيت المرحلة بنجاح (اضغط للإلغاء والحذف من الشيت)" : "تحويل ونشر الدرس لشيت المرحلة"}
-                        >
-                          <MonitorPlay size={20} className={isTransferred ? "text-purple-300 animate-pulse" : "group-hover/yt:text-purple-400 transition-transform"} />
-                        </button>
+                        <div className="flex flex-col items-center justify-center gap-1.5">
+                          <button
+                            onClick={() => {
+                              if (onExecuteSingleTransfer) {
+                                onExecuteSingleTransfer(task, !isTransferred);
+                              } else {
+                                handleSingleTransfer(task);
+                              }
+                            }}
+                            className={`w-11 h-11 rounded-2xl border flex items-center justify-center mx-auto transition-all hover:scale-110 active:scale-95 cursor-pointer shadow-md group/yt ${
+                              isTransferred
+                                ? 'bg-purple-600/30 border-purple-400 text-purple-300 shadow-[0_0_20px_rgba(168,85,247,0.5)] ring-2 ring-purple-400/60'
+                                : 'bg-white/5 border-white/10 hover:bg-purple-600/20 hover:border-purple-500/40 text-muted hover:text-purple-300'
+                            }`}
+                            title={isTransferred ? "تم وضعه فى شيت المرحلة بنجاح (اضغط للإلغاء والحذف من الشيت)" : "تحويل ونشر الدرس لشيت المرحلة"}
+                          >
+                            <MonitorPlay size={20} className={isTransferred ? "text-purple-300 animate-pulse" : "group-hover/yt:text-purple-400 transition-transform"} />
+                          </button>
+                          {isMarag3atMode && isTransferred && onSendToMarag3at && (() => {
+                            const isInMarag3at = Boolean(
+                              marag3atKeys?.has('tgm-yt-op27-' + task.id) ||
+                              marag3atKeys?.has('yt-op27-' + task.id)
+                            );
+                            return (
+                              <button
+                                onClick={() => onSendToMarag3at(task, !isInMarag3at)}
+                                className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold arabic-text border transition-all cursor-pointer whitespace-nowrap hover:scale-105 active:scale-95 ${
+                                  isInMarag3at
+                                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
+                                    : 'bg-amber-500/15 border-amber-400/40 text-amber-300 hover:bg-amber-500/25 hover:border-amber-400/70'
+                                }`}
+                                title={isInMarag3at ? 'تمت الإضافة لشيت المراجعات (اضغط للإزالة)' : 'إضافة هذا الدرس أيضاً إلى شيت المراجعات'}
+                              >
+                                {isInMarag3at ? '✓ في المراجعات' : '+ إضافة للمراجعات'}
+                              </button>
+                            );
+                          })()}
+                        </div>
                       </td>
 
                       {/* Tagme3a Checkbox Column */}

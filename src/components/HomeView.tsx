@@ -66,6 +66,27 @@ interface HomeViewProps {
 // Strictly allowed sources for "المهام المتاحة للاستلام": تجميعات (1535230545) + Ve (1939073164) + Cuts (0)
 const CLAIMABLE_ALLOWED_GIDS = ['1535230545', '1939073164', '0'];
 
+const VE_PRIORITY_LIMITS_KEY = 've_priority_daily_limits';
+const VE_PRIORITY_LIMITS_STORAGE_KEY = 've_priority_daily_limits_v1';
+const DEFAULT_VE_PRIORITY_LIMITS: Record<string, number> = {
+  '6': 3,
+  '0': 3,
+  '1': 3,
+  '2': 3,
+  '3': 3,
+  '4': 3,
+  '5': 2,
+};
+const VE_PRIORITY_DAYS: { dayIndex: number; key: string; label: string }[] = [
+  { dayIndex: 6, key: '6', label: 'السبت' },
+  { dayIndex: 0, key: '0', label: 'الأحد' },
+  { dayIndex: 1, key: '1', label: 'الإثنين' },
+  { dayIndex: 2, key: '2', label: 'الثلاثاء' },
+  { dayIndex: 3, key: '3', label: 'الأربعاء' },
+  { dayIndex: 4, key: '4', label: 'الخميس' },
+  { dayIndex: 5, key: '5', label: 'الجمعة' },
+];
+
 const STAGE_CONFIGS: { gid: string; label: string; table: string }[] = [
   { gid: '497207661', label: 'Junior 4', table: 'stage_j4_26' },
   { gid: '96752860', label: 'Junior 5', table: 'stage_j5_26' },
@@ -208,6 +229,113 @@ export const HomeView: React.FC<HomeViewProps> = ({
   });
 
   const canSwitchUsers = currentUser?.role === 'admin' || currentUser?.role === 'manager';
+
+  // Visibility for "⚡ جدول حدود الأولوية اليومية للريلز (VE)" — Admin OR Ziad Emad only
+  const canManageVePriorityLimits = useMemo(() => {
+    if (!currentUser) return false;
+    if (currentUser.role === 'admin') return true;
+    const nameLower = String(currentUser.name || '').toLowerCase();
+    const emailLower = String(currentUser.email || '').toLowerCase();
+    return nameLower.includes('ziad emad') || emailLower.includes('ziad');
+  }, [currentUser]);
+
+  const [vePriorityLimits, setVePriorityLimits] = useState<Record<string, number>>(() => {
+    try {
+      const cached = localStorage.getItem(VE_PRIORITY_LIMITS_STORAGE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object') {
+          return { ...DEFAULT_VE_PRIORITY_LIMITS, ...parsed };
+        }
+      }
+    } catch {}
+    return { ...DEFAULT_VE_PRIORITY_LIMITS };
+  });
+  const [loadingVeLimits, setLoadingVeLimits] = useState(false);
+  const [savingVeLimits, setSavingVeLimits] = useState(false);
+
+  // Load VE priority daily limits from Supabase dashboard_data
+  useEffect(() => {
+    if (!canManageVePriorityLimits) return;
+    let active = true;
+    const loadLimits = async () => {
+      setLoadingVeLimits(true);
+      try {
+        const { data, error } = await supabase
+          .from('dashboard_data')
+          .select('value')
+          .eq('key', VE_PRIORITY_LIMITS_KEY)
+          .maybeSingle();
+
+        if (!active) return;
+        if (!error && data?.value) {
+          try {
+            const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
+            if (parsed && typeof parsed === 'object') {
+              const merged: Record<string, number> = { ...DEFAULT_VE_PRIORITY_LIMITS };
+              Object.keys(DEFAULT_VE_PRIORITY_LIMITS).forEach((k) => {
+                const n = Number(parsed[k]);
+                if (!isNaN(n) && n >= 0 && n <= 50) merged[k] = Math.floor(n);
+              });
+              setVePriorityLimits(merged);
+              try {
+                localStorage.setItem(VE_PRIORITY_LIMITS_STORAGE_KEY, JSON.stringify(merged));
+              } catch {}
+            }
+          } catch {}
+        }
+      } finally {
+        if (active) setLoadingVeLimits(false);
+      }
+    };
+    void loadLimits();
+    return () => {
+      active = false;
+    };
+  }, [canManageVePriorityLimits]);
+
+  const handleVeLimitChange = (dayKey: string, rawVal: string) => {
+    const parsed = rawVal === '' ? 0 : Math.floor(Number(rawVal));
+    const clamped = isNaN(parsed) ? 0 : Math.max(0, Math.min(50, parsed));
+    setVePriorityLimits(prev => ({ ...prev, [dayKey]: clamped }));
+  };
+
+  const handleSaveVePriorityLimits = async () => {
+    try {
+      setSavingVeLimits(true);
+      const normalized: Record<string, number> = {};
+      Object.keys(DEFAULT_VE_PRIORITY_LIMITS).forEach((k) => {
+        const n = Number(vePriorityLimits[k]);
+        normalized[k] = isNaN(n) ? DEFAULT_VE_PRIORITY_LIMITS[k] : Math.max(0, Math.min(50, Math.floor(n)));
+      });
+
+      const payloadStr = JSON.stringify(normalized);
+      const { error } = await supabase
+        .from('dashboard_data')
+        .upsert(
+          {
+            key: VE_PRIORITY_LIMITS_KEY,
+            value: payloadStr,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'key' }
+        );
+
+      if (error) throw error;
+
+      setVePriorityLimits(normalized);
+      try {
+        localStorage.setItem(VE_PRIORITY_LIMITS_STORAGE_KEY, payloadStr);
+      } catch {}
+      window.dispatchEvent(new CustomEvent('ve-priority-limits-updated', { detail: normalized }));
+      toast.success('✅ تم حفظ جدول حدود الأولوية اليومية للريلز (VE) بنجاح');
+    } catch (err) {
+      console.error('Error saving VE priority daily limits:', err);
+      toast.error('حدث خطأ أثناء حفظ حدود الأولوية اليومية');
+    } finally {
+      setSavingVeLimits(false);
+    }
+  };
 
   // Load user list for dropdown if admin/manager
   useEffect(() => {
@@ -908,8 +1036,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const activeDisplayName = isViewingSelf ? (currentUser?.name || 'يا بطل') : selectedUserName;
 
   const [showPersonalWeeks, setShowPersonalWeeks] = useState(false);
+  const [showPreviousMonths, setShowPreviousMonths] = useState(false);
+  const [expandedHistoryMonth, setExpandedHistoryMonth] = useState<string | null>(null);
+  const [selectedPersonalMonth, setSelectedPersonalMonth] = useState<string>(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
 
-  // ── Personal Period Stats (اليوم · الأسبوع · الشهر + 4 أسابيع) — Strictly for this user only ──
+  // ── Personal Period Stats (اليوم · الأسبوع · الشهر + الشهور السابقة + 4 أسابيع) — Strictly for this user only ──
   const personalPeriodStats = useMemo(() => {
     const myTasks = tasks.filter(t => t.isAssignedToMe);
     const now = new Date();
@@ -917,10 +1051,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const todayM = now.getMonth();
     const todayD = now.getDate();
 
-    const startOfToday = new Date(todayY, todayM, todayD, 0, 0, 0, 0);
     // Current week: last 7 days including today
     const startOfWeek = new Date(todayY, todayM, todayD - 6, 0, 0, 0, 0);
-    const daysInMonth = new Date(todayY, todayM + 1, 0).getDate();
+    const endOfToday = new Date(todayY, todayM, todayD, 23, 59, 59, 999);
     const monthNamesAr = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 
     const parseTaskDate = (raw?: string | null): Date | null => {
@@ -942,17 +1075,50 @@ export const HomeView: React.FC<HomeViewProps> = ({
     };
 
     type Bucket = { total: number; ve: number; cuts: number; tagme: number; shooting: number; edits: number };
+    type MonthWeekBucket = Bucket & { weekNum: number; label: string; range: string };
+    type MonthEntry = {
+      key: string;
+      year: number;
+      monthIndex: number;
+      label: string;
+      isCurrentMonth: boolean;
+      summary: Bucket;
+      weeks: MonthWeekBucket[];
+    };
+
     const mkBucket = (): Bucket => ({ total: 0, ve: 0, cuts: 0, tagme: 0, shooting: 0, edits: 0 });
+    const mkMonthKey = (y: number, m: number) => `${y}-${String(m + 1).padStart(2, '0')}`;
+    const currentMonthKey = mkMonthKey(todayY, todayM);
+
+    const monthsMap = new Map<string, MonthEntry>();
+    const getOrCreateMonth = (y: number, m: number): MonthEntry => {
+      const key = mkMonthKey(y, m);
+      const existing = monthsMap.get(key);
+      if (existing) return existing;
+      const daysInM = new Date(y, m + 1, 0).getDate();
+      const entry: MonthEntry = {
+        key,
+        year: y,
+        monthIndex: m,
+        label: `${monthNamesAr[m]} ${y}`,
+        isCurrentMonth: key === currentMonthKey,
+        summary: mkBucket(),
+        weeks: [
+          { weekNum: 1, label: 'الأسبوع الأول', range: '1 – 7', ...mkBucket() },
+          { weekNum: 2, label: 'الأسبوع الثاني', range: '8 – 14', ...mkBucket() },
+          { weekNum: 3, label: 'الأسبوع الثالث', range: '15 – 21', ...mkBucket() },
+          { weekNum: 4, label: 'الأسبوع الرابع', range: `22 – ${daysInM}`, ...mkBucket() }
+        ]
+      };
+      monthsMap.set(key, entry);
+      return entry;
+    };
+
+    // Always include current month
+    const currentMonth = getOrCreateMonth(todayY, todayM);
 
     const today = mkBucket();
     const week = mkBucket();
-    const month = mkBucket();
-    const weeks = [
-      { weekNum: 1, label: 'الأسبوع الأول', range: '1 – 7', ...mkBucket() },
-      { weekNum: 2, label: 'الأسبوع الثاني', range: '8 – 14', ...mkBucket() },
-      { weekNum: 3, label: 'الأسبوع الثالث', range: '15 – 21', ...mkBucket() },
-      { weekNum: 4, label: 'الأسبوع الرابع', range: `22 – ${daysInMonth}`, ...mkBucket() }
-    ];
 
     const addToBucket = (b: Bucket, gid: string, isEditOnly: boolean) => {
       if (isEditOnly) {
@@ -970,6 +1136,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       const det = t.details || {};
       if (det.canceled === true) return;
       const isCompleted = t.done === true || (t.sourceGid === '1436746012' && det.filmed === true);
+      if (!isCompleted && !t.isEdit) return;
+
       const actDate =
         parseTaskDate(det.updated_at) ||
         parseTaskDate(det.filming_date) ||
@@ -978,28 +1146,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       if (!actDate) return;
 
-      const isToday = actDate.getFullYear() === todayY && actDate.getMonth() === todayM && actDate.getDate() === todayD;
-      const isThisWeek = actDate >= startOfWeek && actDate <= new Date(todayY, todayM, todayD, 23, 59, 59, 999);
-      const isThisMonth = actDate.getFullYear() === todayY && actDate.getMonth() === todayM;
-      const wIdx = actDate.getDate() <= 7 ? 0 : actDate.getDate() <= 14 ? 1 : actDate.getDate() <= 21 ? 2 : 3;
+      const actY = actDate.getFullYear();
+      const actM = actDate.getMonth();
+      const actD = actDate.getDate();
+
+      const isToday = actY === todayY && actM === todayM && actD === todayD;
+      const isThisWeek = actDate >= startOfWeek && actDate <= endOfToday;
+      const wIdx = actD <= 7 ? 0 : actD <= 14 ? 1 : actD <= 21 ? 2 : 3;
+      const monthEntry = getOrCreateMonth(actY, actM);
 
       if (isCompleted) {
         if (isToday) addToBucket(today, t.sourceGid, false);
         if (isThisWeek) addToBucket(week, t.sourceGid, false);
-        if (isThisMonth) {
-          addToBucket(month, t.sourceGid, false);
-          addToBucket(weeks[wIdx], t.sourceGid, false);
-        }
+        addToBucket(monthEntry.summary, t.sourceGid, false);
+        addToBucket(monthEntry.weeks[wIdx], t.sourceGid, false);
       }
       if (t.isEdit) {
         if (isToday) addToBucket(today, t.sourceGid, true);
         if (isThisWeek) addToBucket(week, t.sourceGid, true);
-        if (isThisMonth) {
-          addToBucket(month, t.sourceGid, true);
-          addToBucket(weeks[wIdx], t.sourceGid, true);
-        }
+        addToBucket(monthEntry.summary, t.sourceGid, true);
+        addToBucket(monthEntry.weeks[wIdx], t.sourceGid, true);
       }
     });
+
+    const months = Array.from(monthsMap.values()).sort(
+      (a, b) => b.year - a.year || b.monthIndex - a.monthIndex
+    );
+    const previousMonths = months.filter(m => !m.isCurrentMonth);
 
     const totalAssigned = myTasks.filter(t => t.details?.canceled !== true).length;
     const totalDoneAll = myTasks.filter(t => t.details?.canceled !== true && t.done).length;
@@ -1008,14 +1181,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return {
       today,
       week,
-      month,
-      weeks,
-      monthLabel: `${monthNamesAr[todayM]} ${todayY}`,
+      currentMonth,
+      months,
+      previousMonths,
+      month: currentMonth.summary,
+      weeks: currentMonth.weeks,
+      monthLabel: currentMonth.label,
       completionRate,
       totalAssigned,
       totalDoneAll
     };
   }, [tasks]);
+
+  const activeMonthEntry = useMemo(() => {
+    return (
+      personalPeriodStats.months.find(m => m.key === selectedPersonalMonth) ||
+      personalPeriodStats.currentMonth
+    );
+  }, [personalPeriodStats, selectedPersonalMonth]);
 
   return (
     <div className="space-y-6 animate-fadeIn" dir="rtl">
@@ -1078,9 +1261,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </div>
 
-      {/* 📊 Personal Achievement Stats Card (اليوم · هذا الأسبوع · هذا الشهر) — Private per user */}
+      {/* 📊 Personal Achievement Stats Card (اليوم · هذا الأسبوع · هذا الشهر + الشهور السابقة) — Private per user */}
       <div className="rounded-3xl bg-[#0a0e16]/90 border border-white/10 p-5 md:p-6 shadow-xl space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-wrap">
             <span className="text-sm font-black text-white arabic-text flex items-center gap-2">
               <Sparkles size={16} className="text-emerald-400" />
@@ -1102,15 +1285,76 @@ export const HomeView: React.FC<HomeViewProps> = ({
               نسبة الإنجاز: {personalPeriodStats.completionRate}%
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowPersonalWeeks(prev => !prev)}
-            className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-indigo-300 flex items-center gap-1.5 transition-all cursor-pointer self-start sm:self-auto arabic-text"
-          >
-            {showPersonalWeeks ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            <span>{showPersonalWeeks ? 'إخفاء تفصيل الأسابيع' : `تفصيل أسابيع ${personalPeriodStats.monthLabel}`}</span>
-          </button>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setShowPreviousMonths(prev => !prev)}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer arabic-text ${
+                showPreviousMonths
+                  ? 'bg-purple-500/20 border-purple-400/40 text-purple-200'
+                  : 'bg-white/5 hover:bg-white/10 border-white/10 text-purple-300'
+              }`}
+            >
+              {showPreviousMonths ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              <span>🗓️ تفصيل الشهور السابقة</span>
+              <span className="px-1.5 py-0.2 rounded-full bg-purple-500/20 border border-purple-400/30 text-[10px] font-mono text-purple-200">
+                {personalPeriodStats.previousMonths.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPersonalWeeks(prev => !prev)}
+              className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer arabic-text ${
+                showPersonalWeeks
+                  ? 'bg-indigo-500/20 border-indigo-400/40 text-indigo-200'
+                  : 'bg-white/5 hover:bg-white/10 border-white/10 text-indigo-300'
+              }`}
+            >
+              {showPersonalWeeks ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              <span>{showPersonalWeeks ? 'إخفاء تفصيل الأسابيع' : `تفصيل أسابيع ${activeMonthEntry.label}`}</span>
+            </button>
+          </div>
         </div>
+
+        {/* Arabic Month Selector Pills (Newest First) */}
+        {personalPeriodStats.months.length > 1 && (
+          <div className="flex items-center gap-2 flex-wrap pt-1">
+            <span className="text-[11px] font-bold text-white/60 arabic-text ml-1">📅 اختر الشهر:</span>
+            {personalPeriodStats.months.map(m => {
+              const isSelected = m.key === activeMonthEntry.key;
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => setSelectedPersonalMonth(m.key)}
+                  className={`px-3 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 border arabic-text ${
+                    isSelected
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 shadow-sm shadow-emerald-500/20'
+                      : 'bg-white/[0.03] hover:bg-white/[0.08] border-white/10 text-white/70 hover:text-white'
+                  }`}
+                >
+                  <span>{m.label}</span>
+                  {m.isCurrentMonth && (
+                    <span className="text-[9px] px-1.5 py-0.2 rounded-md bg-emerald-500/25 text-emerald-200">
+                      الحالي
+                    </span>
+                  )}
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
+                      isSelected
+                        ? 'bg-emerald-400/25 text-emerald-100'
+                        : 'bg-white/10 text-white/70'
+                    }`}
+                  >
+                    {m.summary.total}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {[
@@ -1120,7 +1364,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               subtitle: 'المهام المنجزة النهارده',
               data: personalPeriodStats.today,
               accent: 'from-cyan-950/50 to-[#0c121e] border-cyan-500/30',
-              numColor: 'text-cyan-300'
+              numColor: 'text-cyan-300',
+              isPastMonth: false
             },
             {
               key: 'week',
@@ -1128,15 +1373,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
               subtitle: 'آخر 7 أيام',
               data: personalPeriodStats.week,
               accent: 'from-indigo-950/50 to-[#0c121e] border-indigo-500/30',
-              numColor: 'text-indigo-300'
+              numColor: 'text-indigo-300',
+              isPastMonth: false
             },
             {
               key: 'month',
-              title: `🗓️ إنجاز شهر ${personalPeriodStats.monthLabel}`,
-              subtitle: 'إجمالي المنجز خلال الشهر',
-              data: personalPeriodStats.month,
-              accent: 'from-emerald-950/50 to-[#0c121e] border-emerald-500/30',
-              numColor: 'text-emerald-300'
+              title: `🗓️ إنجاز شهر ${activeMonthEntry.label}`,
+              subtitle: activeMonthEntry.isCurrentMonth ? 'إجمالي المنجز خلال الشهر الحالي' : 'أرشيف إنجاز شهر سابق',
+              data: activeMonthEntry.summary,
+              accent: activeMonthEntry.isCurrentMonth
+                ? 'from-emerald-950/50 to-[#0c121e] border-emerald-500/30'
+                : 'from-purple-950/50 to-[#0c121e] border-purple-500/30',
+              numColor: activeMonthEntry.isCurrentMonth ? 'text-emerald-300' : 'text-purple-300',
+              isPastMonth: !activeMonthEntry.isCurrentMonth
             }
           ].map(card => (
             <div
@@ -1145,7 +1394,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h3 className="text-xs font-black text-white arabic-text">{card.title}</h3>
+                  <h3 className="text-xs font-black text-white arabic-text flex items-center gap-1.5 flex-wrap">
+                    <span>{card.title}</span>
+                    {card.isPastMonth && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPersonalMonth(personalPeriodStats.currentMonth.key)}
+                        className="px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[9px] text-emerald-300 font-bold cursor-pointer transition-colors"
+                      >
+                        العودة للحالي
+                      </button>
+                    )}
+                  </h3>
                   <p className="text-[10px] text-muted arabic-text mt-0.5">{card.subtitle}</p>
                 </div>
                 <div className="text-left">
@@ -1181,9 +1441,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
           ))}
         </div>
 
-        {/* Collapsible 4-Week Personal Breakdown inside Current Month */}
+        {/* Collapsible 4-Week Personal Breakdown inside Selected Month */}
         {showPersonalWeeks && (
           <div className="overflow-x-auto rounded-2xl border border-white/10 bg-white/[0.02]">
+            <div className="px-4 py-2.5 border-b border-white/10 bg-white/[0.02] flex items-center justify-between">
+              <span className="text-xs font-black text-indigo-200 arabic-text">
+                📆 تفصيل أسابيع {activeMonthEntry.label}
+              </span>
+              <span className="text-[11px] font-mono text-white/60">
+                إجمالي الشهر: <strong className="text-emerald-300">{activeMonthEntry.summary.total}</strong> DONE
+              </span>
+            </div>
             <table className="w-full text-right text-xs">
               <thead>
                 <tr className="border-b border-white/10 text-white/60 font-bold arabic-text bg-white/[0.02]">
@@ -1197,8 +1465,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5 font-mono">
-                {personalPeriodStats.weeks.map(w => (
-                  <tr key={`pw-${w.weekNum}`} className="hover:bg-white/[0.03] transition-colors">
+                {activeMonthEntry.weeks.map(w => (
+                  <tr key={`pw-${activeMonthEntry.key}-${w.weekNum}`} className="hover:bg-white/[0.03] transition-colors">
                     <td className="py-2.5 px-4 font-bold text-white arabic-text flex items-center gap-2">
                       <span className="w-6 h-6 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[10px] font-mono font-black flex items-center justify-center">
                         W{w.weekNum}
@@ -1221,7 +1489,232 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </table>
           </div>
         )}
+
+        {/* Collapsible Previous Months History ("تفصيل الشهور السابقة") */}
+        {showPreviousMonths && (
+          <div className="rounded-2xl border border-purple-500/25 bg-purple-950/10 overflow-hidden">
+            <div className="px-4 py-3 border-b border-white/10 bg-white/[0.02] flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-black text-purple-200 arabic-text">
+                  🗂️ سجل إنجازاتك في الشهور السابقة
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-purple-500/20 text-purple-200 border border-purple-400/30">
+                  {personalPeriodStats.previousMonths.length} شهر
+                </span>
+              </div>
+              <span className="text-[11px] text-white/55 arabic-text">
+                اضغط على أي شهر لعرض تفصيل أسابيعه الأربعة
+              </span>
+            </div>
+
+            {personalPeriodStats.previousMonths.length === 0 ? (
+              <div className="py-8 px-4 text-center text-xs text-muted arabic-text">
+                لا توجد مهام منجزة مسجلة في شهور سابقة بعد.
+              </div>
+            ) : (
+              <div className="divide-y divide-white/5">
+                {personalPeriodStats.previousMonths.map(pm => {
+                  const isExpanded = expandedHistoryMonth === pm.key;
+                  const isSelectedInCard = activeMonthEntry.key === pm.key;
+                  return (
+                    <div key={`hist-${pm.key}`} className="transition-colors">
+                      <div
+                        onClick={() => setExpandedHistoryMonth(prev => (prev === pm.key ? null : pm.key))}
+                        className={`px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer transition-colors ${
+                          isExpanded ? 'bg-purple-500/10' : 'hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-7 h-7 rounded-xl bg-purple-500/15 border border-purple-400/30 text-purple-300 flex items-center justify-center shrink-0">
+                            {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          </span>
+                          <div>
+                            <div className="text-xs font-black text-white arabic-text flex items-center gap-2">
+                              <span>{pm.label}</span>
+                              {isSelectedInCard && (
+                                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/30 text-[9px] text-emerald-300 font-bold">
+                                  معروض بالأعلى
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-muted arabic-text">
+                              {isExpanded ? 'إخفاء تفصيل الأسابيع' : 'اضغط لعرض الأسابيع (W1 – W4)'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-bold font-mono">
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 font-black">
+                            ✅ DONE: {pm.summary.total}
+                          </span>
+                          <span className="px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                            VE: {pm.summary.ve}
+                          </span>
+                          <span className="px-2 py-1 rounded-lg bg-orange-500/10 text-orange-300 border border-orange-500/25">
+                            Cuts: {pm.summary.cuts}
+                          </span>
+                          <span className="px-2 py-1 rounded-lg bg-purple-500/15 text-purple-300 border border-purple-500/25">
+                            تجميعات: {pm.summary.tagme}
+                          </span>
+                          {pm.summary.shooting > 0 && (
+                            <span className="px-2 py-1 rounded-lg bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">
+                              Shooting: {pm.summary.shooting}
+                            </span>
+                          )}
+                          <span className="px-2 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/25">
+                            تعديل: {pm.summary.edits}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedPersonalMonth(pm.key);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/30 arabic-text font-sans transition-colors cursor-pointer"
+                          >
+                            عرض بالكارت
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="overflow-x-auto bg-[#070a11]/80 border-t border-white/5 px-2 pb-2">
+                          <table className="w-full text-right text-xs">
+                            <thead>
+                              <tr className="border-b border-white/10 text-white/55 font-bold arabic-text">
+                                <th className="py-2 px-4">الأسبوع</th>
+                                <th className="py-2 px-4 text-center">الأيام</th>
+                                <th className="py-2 px-4 text-center text-emerald-400">🎬 VE</th>
+                                <th className="py-2 px-4 text-center text-orange-400">✂️ Cuts</th>
+                                <th className="py-2 px-4 text-center text-purple-300">📦 تجميعات</th>
+                                <th className="py-2 px-4 text-center text-cyan-300">🏆 الإجمالي</th>
+                                <th className="py-2 px-4 text-center text-amber-400">🛠️ تعديل</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-white/5 font-mono">
+                              {pm.weeks.map(w => (
+                                <tr key={`hist-w-${pm.key}-${w.weekNum}`} className="hover:bg-white/[0.03] transition-colors">
+                                  <td className="py-2 px-4 font-bold text-white arabic-text flex items-center gap-2">
+                                    <span className="w-6 h-6 rounded-lg bg-purple-500/15 border border-purple-500/30 text-purple-300 text-[10px] font-mono font-black flex items-center justify-center">
+                                      W{w.weekNum}
+                                    </span>
+                                    <span>{w.label}</span>
+                                  </td>
+                                  <td className="py-2 px-4 text-center text-[11px] text-muted">{w.range}</td>
+                                  <td className="py-2 px-4 text-center font-bold text-emerald-400">{w.ve}</td>
+                                  <td className="py-2 px-4 text-center font-bold text-orange-400">{w.cuts}</td>
+                                  <td className="py-2 px-4 text-center font-bold text-purple-300">{w.tagme}</td>
+                                  <td className="py-2 px-4 text-center">
+                                    <span className="px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-black">
+                                      {w.total}
+                                    </span>
+                                  </td>
+                                  <td className="py-2 px-4 text-center font-bold text-amber-300">{w.edits}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* ⚡ Daily VE Priority Limits Card — Admin & Ziad Emad Only */}
+      {canManageVePriorityLimits && (() => {
+        const todayDayIndex = new Date().getDay();
+        const todayDayInfo = VE_PRIORITY_DAYS.find(d => d.dayIndex === todayDayIndex);
+        const todayLimit = vePriorityLimits[String(todayDayIndex)] ?? DEFAULT_VE_PRIORITY_LIMITS[String(todayDayIndex)] ?? 3;
+        return (
+          <div className="rounded-3xl bg-[#0a0e16]/90 border border-purple-500/25 p-5 md:p-6 shadow-xl backdrop-blur-xl space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-sm font-black text-white arabic-text flex items-center gap-2">
+                    <Zap size={16} className="text-purple-400" />
+                    <span>⚡ جدول حدود الأولوية اليومية للريلز (VE)</span>
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-200 border border-purple-400/30 arabic-text">
+                    🛡️ تحكم الإدارة
+                  </span>
+                  {todayDayInfo && (
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 arabic-text font-mono">
+                      حد {todayDayInfo.label} (اليوم): {todayLimit} ريلز
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-white/60 arabic-text">
+                  تحديد الحد الأقصى لعدد ريلز الأولوية المسموح بطلبها يومياً في شيت VE لكل يوم من أيام الأسبوع.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSaveVePriorityLimits}
+                disabled={savingVeLimits || loadingVeLimits}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-50 text-white font-black text-xs shadow-lg shadow-purple-500/25 flex items-center gap-1.5 transition-all cursor-pointer self-start sm:self-auto arabic-text shrink-0"
+              >
+                {savingVeLimits ? (
+                  <RefreshCw size={14} className="animate-spin" />
+                ) : (
+                  <Check size={14} />
+                )}
+                <span>{savingVeLimits ? 'جاري الحفظ...' : 'حفظ الحدود اليومية'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+              {VE_PRIORITY_DAYS.map((day) => {
+                const isToday = day.dayIndex === todayDayIndex;
+                const value = vePriorityLimits[day.key] ?? DEFAULT_VE_PRIORITY_LIMITS[day.key] ?? 3;
+                return (
+                  <div
+                    key={`ve-limit-${day.key}`}
+                    className={`p-3 rounded-2xl border transition-all flex flex-col justify-between gap-2.5 ${
+                      isToday
+                        ? 'bg-gradient-to-br from-purple-950/60 via-indigo-950/40 to-emerald-950/30 border-purple-400/60 shadow-lg shadow-purple-500/15 ring-1 ring-emerald-400/30'
+                        : 'bg-white/[0.025] border-white/10 hover:border-white/20'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`text-xs font-black arabic-text ${isToday ? 'text-white' : 'text-white/80'}`}>
+                        {day.label}
+                      </span>
+                      {isToday && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 text-[9px] font-black arabic-text">
+                          اليوم
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        value={value}
+                        onChange={(e) => handleVeLimitChange(day.key, e.target.value)}
+                        aria-label={`حد الأولوية ليوم ${day.label}`}
+                        className={`w-full rounded-xl px-2.5 py-1.5 text-center font-mono font-black text-base focus:outline-none transition-all border ${
+                          isToday
+                            ? 'bg-[#090d16]/90 border-purple-400/50 text-emerald-300 focus:border-emerald-400'
+                            : 'bg-[#090d16] border-white/10 text-white focus:border-purple-400/60'
+                        }`}
+                      />
+                      <span className="text-[10px] text-white/50 font-bold arabic-text shrink-0">ريل</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Proactive Alert Banners: Edits requested from me OR Waiting tasks available */}
       {stats.myEdits > 0 && (

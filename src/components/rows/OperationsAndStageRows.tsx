@@ -479,18 +479,26 @@ export const TagmeRow = ({
       <td className="px-3 py-6 text-center">
         <div className="flex justify-center gap-3">
           <button
+            disabled={isPostponedItem && !done}
             onClick={() => {
+              if (isPostponedItem && !done) return;
               const newDone = !done;
               if (onStatusChange) {
                 onStatusChange(item.uniqueKey || generateKey(item), item.name, item.editor || '', newDone ? 'done' : 'undone');
               }
             }}
-            className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-300 cursor-pointer ${
-              done 
-                ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20 scale-105' 
-                : 'bg-white/5 text-muted hover:bg-emerald-500/10 hover:text-emerald-400 hover:scale-105 active:scale-95'
+            className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-300 ${
+              isPostponedItem && !done
+                ? 'bg-white/5 text-muted opacity-35 cursor-not-allowed'
+                : done 
+                  ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20 scale-105 cursor-pointer' 
+                  : 'bg-white/5 text-muted hover:bg-emerald-500/10 hover:text-emerald-400 hover:scale-105 active:scale-95 cursor-pointer'
             }`}
-            title="Done"
+            title={
+              isPostponedItem && !done
+                ? 'لا يمكن عمل Done والمهمة متعلمة (لسه مكملتش تصوير / Postponed) — ألغِ Postponed أولاً'
+                : 'Done'
+            }
           >
             <CheckCircle2 size={20} />
           </button>
@@ -559,13 +567,25 @@ export const TagmeRow = ({
       {showPostpone && (
         <td className={`${isSimple ? 'px-4' : 'px-6'} py-6 text-center`}>
           <button
-            onClick={() => onTogglePostpone && onTogglePostpone(item.uniqueKey || generateKey(item), !isPostponedItem)}
-            className={`w-11 h-11 rounded-2xl flex items-center justify-center mx-auto transition-all duration-300 cursor-pointer ${
-              isPostponedItem
-                ? 'bg-orange-500 text-white shadow-[0_0_20px_rgba(249,115,22,0.6)] ring-2 ring-orange-300 scale-110'
-                : 'bg-white/5 text-muted hover:bg-orange-500/20 hover:text-orange-400 hover:scale-105 active:scale-95'
+            disabled={done}
+            onClick={() => {
+              if (done) return;
+              if (onTogglePostpone) onTogglePostpone(item.uniqueKey || generateKey(item), !isPostponedItem);
+            }}
+            className={`w-11 h-11 rounded-2xl flex items-center justify-center mx-auto transition-all duration-300 ${
+              done
+                ? 'bg-white/5 text-muted opacity-35 cursor-not-allowed'
+                : isPostponedItem
+                  ? 'bg-orange-500 text-white shadow-[0_0_20px_rgba(249,115,22,0.6)] ring-2 ring-orange-300 scale-110 cursor-pointer'
+                  : 'bg-white/5 text-muted hover:bg-orange-500/20 hover:text-orange-400 hover:scale-105 active:scale-95 cursor-pointer'
             }`}
-            title={isPostponedItem ? 'إلغاء (لسه مكملتش تصوير)' : 'لسه مكملتش تصوير (Postponed)'}
+            title={
+              done
+                ? 'لا يمكن تعليم Postponed على مهمة مكتملة (Done)'
+                : isPostponedItem
+                  ? 'إلغاء (لسه مكملتش تصوير)'
+                  : 'لسه مكملتش تصوير (Postponed)'
+            }
           >
             <Clock size={20} />
           </button>

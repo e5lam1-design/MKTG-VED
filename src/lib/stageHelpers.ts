@@ -10,6 +10,32 @@ const STAGE_26_BY_CODE: Record<string, { gid: string; label: string; year: strin
   S3: { gid: '286303232', label: 'Senior 3', year: 's3' },
 };
 
+/**
+ * Detects whether a lesson/task (or any line in a merged multi-line lesson name)
+ * is a Marag3at (RE) lesson. Strips optional `[يوتيوب]` prefix and matches
+ * strictly `^RE` followed by whitespace, `-`, `_`, or end-of-line so normal words
+ * like "Review" or "Reading" are never matched.
+ */
+export const isMarag3atReLesson = (item: any): boolean => {
+  if (!item) return false;
+  const candidates =
+    typeof item === 'string'
+      ? [item]
+      : [item.filingName, item.fullName, item.name];
+
+  for (const cand of candidates) {
+    if (!cand) continue;
+    const lines = String(cand).split(/\r?\n/);
+    for (const rawLine of lines) {
+      const cleaned = rawLine.trim().replace(/^\[يوتيوب\]\s*/i, '').trim();
+      if (/^RE(?:[\s\-_]|$)/i.test(cleaned)) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
 export const getTargetStage26 = (item: any) => {
   // 0. Marag3at RE-... prefix ALWAYS carries the authoritative year code right after RE- (e.g. RE-M2-T1...)
   const reCandidates = [item?.filingName, item?.fullName, item?.name];

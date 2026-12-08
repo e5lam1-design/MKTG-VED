@@ -24,7 +24,7 @@ import {
 import { supabase } from '../lib/supabase';
 import { toast } from '../lib/toast';
 import { sortTasksByChunkAscending } from '../lib/chunkSort';
-import { getTargetStage26 } from '../lib/stageHelpers';
+import { getTargetStage26, isMarag3atReLesson } from '../lib/stageHelpers';
 import op27Data from '../data/op27_tasks.json';
 
 export { getTargetStage26 };
@@ -660,7 +660,11 @@ export const Op27View: React.FC<Op27ViewProps> = ({
       onExecuteMergeToStage(mergedItem, targetStage.gid, combinedNames);
     }
 
-    if (onNavigateToStage) {
+    const willRedirectToMarag3at =
+      !isMarag3atMode &&
+      (isMarag3atReLesson(mergedItem) || selectedTaskObjects.some(t => isMarag3atReLesson(t)));
+
+    if (onNavigateToStage && !willRedirectToMarag3at) {
       onNavigateToStage(targetStage.gid, targetStage.label, uniqueKey);
     }
 

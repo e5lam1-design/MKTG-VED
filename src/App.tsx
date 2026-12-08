@@ -67,7 +67,7 @@ import { PresenceProvider, usePresence } from './contexts/PresenceContext';
 import { LoginPage } from './pages/LoginPage';
 import { DocLinksDropdown } from './components/DocLinksDropdown';
 import { useEditorsOptions, getGlobalEditorColor } from './hooks/useEditorsOptions';
-import { getTargetStage26 } from './lib/stageHelpers';
+import { getTargetStage26, isMarag3atReLesson } from './lib/stageHelpers';
 import { PageAnnouncementBar } from './components/PageAnnouncementBar';
 import { GlobalAnnouncementBar } from './components/GlobalAnnouncementBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -776,6 +776,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   const [youtubeItems, setYoutubeItems] = useState<{ [gid: string]: any[] }>({});
   const [bunnyLinkModal, setBunnyLinkModal] = useState<{ isOpen: boolean, itemKey: string, itemName: string, initialUrl: string } | null>(null);
   const [activeToast, setActiveToast] = useState<{ item: any, stage: { gid: string, label: string }, uniqueKey: string } | null>(null);
+  const [marag3atRedirectToast, setMarag3atRedirectToast] = useState<{ id: string; itemName: string; stageLabel: string } | null>(null);
   const [selectedForMerge, setSelectedForMerge] = useState<any[]>([]);
 
   // ─── Direct Supabase Database for Tagme3at (tagme3at_26 / marag3at_26) ───────
@@ -6271,9 +6272,170 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     }
   };
 
+  const showMarag3atRedirectNotification = useCallback((itemName: string, stageLabel: string) => {
+    const id = 'mrg-redir-' + Date.now();
+    setMarag3atRedirectToast({ id, itemName, stageLabel });
+    setTimeout(() => {
+      setMarag3atRedirectToast(prev => (prev?.id === id ? null : prev));
+    }, 8500);
+  }, []);
+
+  // Cross-mode redirect: when OUTSIDE /marag3at (!isMarag3atMode) and user transfers/toggles an RE (مراجعة) lesson,
+  // route it directly to MARAG3AT_STAGE_TABLE_MAP[targetStage.gid] (with is_tagme3a = true) AND marag3at_26,
+  // refresh the purple مراجعات sidebar badge, and show a clickable jump-to-/marag3at notification.
+  const routeReLessonToMarag3at = async (
+    stageItem: any,
+    targetStage: { gid: string; label: string },
+    displayLabel?: string
+  ): Promise<boolean> => {
+    if (isDemo) {
+      showMarag3atRedirectNotification(displayLabel || stageItem.name || stageItem.filingName || '', targetStage.label);
+      return true;
+    }
+    const rawKey = stageItem.uniqueKey || stageItem.id;
+    if (!rawKey) return false;
+    const tgmKey = 'tgm-' + rawKey;
+    const mrgStageTable = MARAG3AT_STAGE_TABLE_MAP[targetStage.gid];
+    const nowIso = new Date().toISOString();
+
+    // 1. Upsert into Marag3at year stage table (marag3at_j4_26..marag3at_s3_26) with is_tagme3a: true
+    if (mrgStageTable) {
+      const { error: stageErr } = await supabase.from(mrgStageTable).upsert([{
+        unique_key: rawKey,
+        name: stageItem.name || '',
+        filing_name: stageItem.filingName || '---',
+        week: stageItem.week || 'أسبوع 1',
+        date: stageItem.date || nowIso.split('T')[0],
+        subject: stageItem.subject || 'عام',
+        branch: stageItem.branch || '',
+        op_sheet: stageItem.opSheet || 'OP 26/27',
+        is_tagme3a: true,
+        delivered: false,
+        thumbnail_link: stageItem.thumbnailLink || '',
+        time: stageItem.time || '',
+        youtube_link: stageItem.youtubeLink || '',
+        uploaded: false,
+        created_at: nowIso,
+        updated_at: nowIso,
+      }], { onConflict: 'unique_key' });
+      if (stageErr) {
+        console.error(`Error routing RE lesson to ${mrgStageTable}:`, stageErr);
+        toast.error(`تعذر تحويل المراجعة إلى ${targetStage.label}: ${stageErr.message}`);
+        return false;
+      }
+    }
+
+    // 2. Duplicate guard + upsert into marag3at_26
+    const cleanName = String(stageItem.name || '').trim();
+    const cleanFiling = String(stageItem.filingName || '---').trim();
+    let skipMarag3at26Insert = false;
+    try {
+      const { data: existingRows } = await supabase
+        .from('marag3at_26')
+        .select('unique_key, name, filing_name')
+        .or(`unique_key.eq.${tgmKey},name.eq.${cleanName.replace(/,/g, '')}`)
+        .limit(5);
+      if (Array.isArray(existingRows) && existingRows.some((r: any) =>
+        r.unique_key === tgmKey ||
+        (cleanName && String(r.name || '').trim() === cleanName && String(r.filing_name || '---').trim() === cleanFiling)
+      )) {
+        skipMarag3at26Insert = true;
+      }
+    } catch {}
+
+    if (!skipMarag3at26Insert) {
+      const cleanBranch =
+        stageItem.branch && !stageItem.branch.includes('يوتيوب') && !stageItem.branch.includes('تجميعة')
+          ? stageItem.branch
+          : '';
+      const { error: mrgErr } = await supabase.from('marag3at_26').upsert([{
+        unique_key: tgmKey,
+        name: stageItem.name || '',
+        filing_name: stageItem.filingName || '---',
+        op_sheet: stageItem.opSheet || targetStage.label || '',
+        branch: cleanBranch,
+        date: stageItem.date || nowIso.split('T')[0],
+        notes_marketing: stageItem.notesMarketing || '',
+        editor: stageItem.editor || 'غير محدد',
+        notes_editors: stageItem.notesEditors || '',
+        done: false,
+        priority: false,
+        cancel: false,
+        thumbnail_link: stageItem.thumbnailLink || '',
+        time: stageItem.time || '',
+        youtube_link: stageItem.youtubeLink || '',
+        uploaded: false,
+        is_transfer: true,
+        created_at: nowIso,
+        updated_at: nowIso,
+      }], { onConflict: 'unique_key' });
+      if (mrgErr) {
+        console.error('Error routing RE lesson to marag3at_26:', mrgErr);
+        toast.error(`تعذر إضافة المراجعة إلى شيت المراجعات: ${mrgErr.message}`);
+        return false;
+      }
+    }
+
+    // 3. Increment purple مراجعات sidebar badge + refresh from Supabase
+    setStageUncompletedCounts(prev => {
+      const next = { ...prev, ['marag3at_shortcut']: (prev['marag3at_shortcut'] || 0) + (skipMarag3at26Insert ? 0 : 1) };
+      try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+      return next;
+    });
+    notifyCoreCountsChanged(['marag3at_shortcut']);
+
+    // 4. Show prominent interactive notification with clickable /marag3at jump button
+    showMarag3atRedirectNotification(displayLabel || stageItem.name || stageItem.filingName || '', targetStage.label);
+    return true;
+  };
+
+  const removeRedirectedReLessonFromMarag3at = async (rawStageKey: string, targetStageGid: string) => {
+    if (isDemo || !rawStageKey) return;
+    const tgmKey = 'tgm-' + rawStageKey;
+    const mrgStageTable = MARAG3AT_STAGE_TABLE_MAP[targetStageGid];
+    if (mrgStageTable) {
+      await supabase.from(mrgStageTable).delete().eq('unique_key', rawStageKey);
+    }
+    await supabase.from('marag3at_26').delete().eq('unique_key', tgmKey);
+    setStageUncompletedCounts(prev => {
+      const next = { ...prev, ['marag3at_shortcut']: Math.max(0, (prev['marag3at_shortcut'] || 0) - 1) };
+      try { localStorage.setItem(metaKey('stage_uncompleted_counts_cache_v1'), JSON.stringify(next)); } catch {}
+      return next;
+    });
+    notifyCoreCountsChanged(['marag3at_shortcut']);
+  };
+
   const handleTagmeToggle = (item: any, sheetLabel: string, isChecked: boolean) => {
     const rawKey = item.uniqueKey || generateKey(item);
     const uniqueKey = 'tgm-' + rawKey;
+
+    // Cross-mode redirect: RE lesson toggled from a normal stage sheet while OUTSIDE /marag3at
+    if (!isMarag3atMode && isMarag3atReLesson(item)) {
+      if (!isDemo && isStageTab) {
+        updateStageDbField(activeGid, rawKey, 'isTagme3a', isChecked);
+        notifyCoreCountsChanged([activeGid]);
+      }
+      const reStage = getTargetStage26(item);
+      if (isChecked) {
+        routeReLessonToMarag3at(
+          {
+            ...item,
+            uniqueKey: rawKey,
+            opSheet: item.opSheet || sheetLabel,
+          },
+          reStage,
+          item.name || item.filingName
+        );
+      } else {
+        if (!isDemo) {
+          supabase.from('marag3at_26').delete().eq('unique_key', uniqueKey).then(() => {
+            notifyCoreCountsChanged(['marag3at_shortcut']);
+          });
+        }
+        toast.info('↩️ تم إزالة المراجعة من شيت المراجعات');
+      }
+      return;
+    }
 
     // 1. Update is_tagme3a in the active stage table in Supabase!
     if (!isDemo && isStageTab) {
@@ -6634,6 +6796,21 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     };
 
     const targetTable = activeStageTableMap[stage.gid];
+
+    // Cross-mode redirect: RE lesson merged in OP 25/26 while OUTSIDE /marag3at -> route to Marag3at instead
+    if (!isMarag3atMode && (sortedSelected.some(i => isMarag3atReLesson(i)) || isMarag3atReLesson(mergedItem))) {
+      const reStage = getTargetStage26(sample);
+      const ok = await routeReLessonToMarag3at(
+        { ...mergedItem, isTagme3a: true },
+        reStage,
+        combinedNames
+      );
+      if (ok) {
+        setSelectedForMerge([]);
+      }
+      return;
+    }
+
     if (!isDemo && targetTable) {
       try {
         const { error } = await supabase.from(targetTable).insert([{
@@ -6734,6 +6911,34 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
+
+    // Cross-mode redirect: RE lesson transferred in OP 25/26 while OUTSIDE /marag3at -> route to Marag3at instead
+    if (!isMarag3atMode && isMarag3atReLesson(item)) {
+      const reStage = getTargetStage26(item);
+      if (isChecked) {
+        const ok = await routeReLessonToMarag3at(
+          { ...newItem, isTagme3a: true },
+          reStage,
+          item.filingName || item.name
+        );
+        if (!ok) return;
+      } else {
+        await removeRedirectedReLessonFromMarag3at(uniqueKey, reStage.gid);
+        toast.info(`↩️ تم حذف المراجعة من قسم المراجعات (${reStage.label})`);
+      }
+
+      setYoutubeItems(prev => {
+        const currentList = prev[reStage.gid] || [];
+        const updatedList = isChecked
+          ? (currentList.some(i => i.uniqueKey === uniqueKey) ? currentList : [{ ...newItem, isTagme3a: true }, ...currentList])
+          : currentList.filter(i => i.uniqueKey !== uniqueKey);
+        const updatedMap = { ...prev, [reStage.gid]: updatedList };
+        syncState('youtube_transfers', updatedMap, uniqueKey, item.filingName || item.name || 'مراجعة', isChecked ? 'youtube_transfer' : 'youtube_untransfer',
+          isChecked ? `📚 تم تحويل مراجعة لقسم المراجعات: "${item.name}"` : `↩️ تم إلغاء تحويل مراجعة: "${item.name}"`);
+        return updatedMap;
+      });
+      return;
+    }
 
     if (!isDemo && targetTable) {
       try {
@@ -10623,6 +10828,14 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 }
               }}
               onExecuteMergeToStage={async (mergedItem, targetStageGid, combinedNames) => {
+                // Cross-mode redirect: RE lesson merged in OP 26/27 while OUTSIDE /marag3at -> route to Marag3at instead
+                if (!isMarag3atMode && (isMarag3atReLesson(mergedItem) || isMarag3atReLesson(combinedNames))) {
+                  const reStage = getTargetStage26(mergedItem);
+                  const reMergedItem = { ...mergedItem, val: reStage.label, isTagme3a: true };
+                  await routeReLessonToMarag3at(reMergedItem, reStage, combinedNames || mergedItem.name);
+                  return;
+                }
+
                 const effectiveMergedItem = isMarag3atMode
                   ? { ...mergedItem, isTagme3a: true }
                   : mergedItem;
@@ -10699,6 +10912,68 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 const targetStage = getTargetStage26(taskItem);
                 const uniqueKey = 'yt-op27-' + taskItem.id;
                 const targetTable = activeStageTableMap[targetStage.gid];
+
+                // Cross-mode redirect: RE lesson single-transferred in OP 26/27 while OUTSIDE /marag3at -> route to Marag3at instead
+                if (!isMarag3atMode && isMarag3atReLesson(taskItem)) {
+                  if (isAdd) {
+                    let itemDuration = '';
+                    try {
+                      if (taskItem.bunnyVideoId && taskItem.bunnyLibraryId) {
+                        const url = `https://video.bunnycdn.com/play/${taskItem.bunnyLibraryId}/${taskItem.bunnyVideoId}`;
+                        itemDuration = localStorage.getItem(`dur_${url}`) || localStorage.getItem(`dur_${taskItem.bunnyVideoId}`) || '';
+                      }
+                    } catch {}
+                    if (itemDuration === '0:00:00' || itemDuration === '00:00') itemDuration = '';
+
+                    const reItem = {
+                      uniqueKey,
+                      id: uniqueKey,
+                      name: `[يوتيوب] ${taskItem.name || taskItem.fullName}`,
+                      filingName: taskItem.fullName || taskItem.name,
+                      val: targetStage.label,
+                      idVal: taskItem.teacher || '---',
+                      date: taskItem.dueDate || taskItem.startDate || new Date().toISOString().split('T')[0],
+                      subject: taskItem.subject || 'عام',
+                      extra: '',
+                      branch: '',
+                      opSheet: 'OP 26/27',
+                      check1: false,
+                      check2: false,
+                      isYoutubeTransfer: true,
+                      time: itemDuration,
+                      week: 'أسبوع 1',
+                      isTagme3a: true,
+                      delivered: false,
+                      thumbnailLink: '',
+                      youtubeLink: '',
+                      uploaded: false,
+                      createdAt: new Date().toISOString(),
+                      updatedAt: new Date().toISOString(),
+                    };
+
+                    const ok = await routeReLessonToMarag3at(reItem, targetStage, taskItem.name || taskItem.fullName);
+                    if (!ok) return;
+
+                    setYoutubeItems((prev: any) => {
+                      const list = prev[targetStage.gid] || [];
+                      const updated = [reItem, ...list.filter((x: any) => x.uniqueKey !== uniqueKey)];
+                      const map = { ...prev, [targetStage.gid]: updated };
+                      syncState('youtube_transfers', map, uniqueKey, taskItem.name || taskItem.fullName, 'youtube_transfer', `📚 تم تحويل مراجعة OP 26/27 لقسم المراجعات: "${taskItem.name}"`);
+                      return map;
+                    });
+                  } else {
+                    await removeRedirectedReLessonFromMarag3at(uniqueKey, targetStage.gid);
+                    setYoutubeItems((prev: any) => {
+                      const list = prev[targetStage.gid] || [];
+                      const updated = list.filter((x: any) => x.uniqueKey !== uniqueKey);
+                      const map = { ...prev, [targetStage.gid]: updated };
+                      syncState('youtube_transfers', map, uniqueKey, taskItem.name || taskItem.fullName, 'youtube_untransfer', `↩️ تم إلغاء وحذف مراجعة OP 26/27: "${taskItem.name}"`);
+                      return map;
+                    });
+                    toast.info(`↩️ تم حذف المراجعة من قسم المراجعات (${targetStage.label})`);
+                  }
+                  return;
+                }
 
                 if (isAdd) {
                   // Get duration from cache if available
@@ -11486,6 +11761,55 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                   className="px-4 py-3 bg-white/10 hover:bg-white/20 text-muted hover:text-white font-bold arabic-text rounded-2xl transition-all cursor-pointer text-xs"
                 >
                   إلغاء
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {marag3atRedirectToast && (
+            <motion.div
+              initial={{ opacity: 0, y: 50, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 50, scale: 0.9 }}
+              dir="rtl"
+              className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[160] bg-gradient-to-r from-[#1f1035] via-[#341659] to-[#1f1035] border-2 border-purple-400/70 px-7 py-5 rounded-2xl shadow-[0_0_55px_rgba(168,85,247,0.65)] flex flex-col sm:flex-row items-center gap-5 max-w-2xl w-[94%] justify-between backdrop-blur-2xl"
+            >
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="w-13 h-13 rounded-2xl bg-purple-500/25 border border-purple-400/50 flex items-center justify-center text-2xl shrink-0 shadow-inner">
+                  📚
+                </div>
+                <div className="flex flex-col text-right min-w-0">
+                  <span className="text-sm md:text-base font-black text-white arabic-text leading-snug">
+                    📚 دي مراجعة راحت قسم المراجعات — تقدر تتابعها من هنا
+                  </span>
+                  <div className="flex items-center gap-2 mt-1">
+                    {marag3atRedirectToast.stageLabel && (
+                      <span className="px-2 py-0.5 rounded-md bg-purple-500/30 border border-purple-400/40 text-purple-200 text-[10px] font-bold font-mono shrink-0">
+                        {marag3atRedirectToast.stageLabel}
+                      </span>
+                    )}
+                    <span className="text-xs text-purple-200/90 arabic-text line-clamp-1">
+                      {marag3atRedirectToast.itemName}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => {
+                    setMarag3atRedirectToast(null);
+                    navigateInApp('/marag3at');
+                  }}
+                  className="bg-gradient-to-r from-purple-500 to-fuchsia-600 hover:from-purple-400 hover:to-fuchsia-500 text-white font-black text-xs px-5 py-3 rounded-xl shadow-lg shadow-purple-600/50 flex items-center gap-1.5 transition-all hover:scale-105 active:scale-95 whitespace-nowrap cursor-pointer arabic-text border border-white/20"
+                >
+                  <span>افتح قسم المراجعات ↗</span>
+                </button>
+                <button
+                  onClick={() => setMarag3atRedirectToast(null)}
+                  className="text-purple-200/70 hover:text-white p-1.5 transition-colors cursor-pointer"
+                  title="إغلاق"
+                >
+                  <XCircle size={20} />
                 </button>
               </div>
             </motion.div>

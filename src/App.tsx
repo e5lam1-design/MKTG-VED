@@ -851,7 +851,34 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           updatedAt: i.updated_at
         }));
         setTagmeDbRows(prev => {
-          if (prev.length === mapped.length && prev[0]?.uniqueKey === mapped[0]?.uniqueKey && prev[0]?.updatedAt === mapped[0]?.updatedAt) {
+          if (
+            prev.length === mapped.length &&
+            prev.every((p, idx) => {
+              const m = mapped[idx];
+              return (
+                m &&
+                p.uniqueKey === m.uniqueKey &&
+                p.updatedAt === m.updatedAt &&
+                p.notesEditors === m.notesEditors &&
+                p.notesMarketing === m.notesMarketing &&
+                p.editor === m.editor &&
+                p.done === m.done &&
+                p.priority === m.priority &&
+                p.cancel === m.cancel &&
+                p.postponed === m.postponed &&
+                p.intro === m.intro &&
+                p.introDate === m.introDate &&
+                p.missingDetails === m.missingDetails &&
+                p.uploaded === m.uploaded &&
+                p.youtubeLink === m.youtubeLink &&
+                p.thumbnailLink === m.thumbnailLink &&
+                p.time === m.time &&
+                p.branch === m.branch &&
+                p.opSheet === m.opSheet &&
+                p.date === m.date
+              );
+            })
+          ) {
             return prev;
           }
           try { localStorage.setItem(metaKey('tagme_db_cache_v1'), JSON.stringify(mapped)); } catch {}
@@ -918,7 +945,11 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               createdAt: payload.new.created_at,
               updatedAt: payload.new.updated_at
             };
-            setTagmeDbRows(prev => [newItem, ...prev.filter(x => x.uniqueKey !== newItem.uniqueKey)]);
+            setTagmeDbRows(prev => {
+              const next = [newItem, ...prev.filter(x => x.uniqueKey !== newItem.uniqueKey)];
+              try { localStorage.setItem(metaKey('tagme_db_cache_v1'), JSON.stringify(next)); } catch {}
+              return next;
+            });
           } else if (payload.eventType === 'UPDATE') {
             const updated = {
               uniqueKey: payload.new.unique_key,
@@ -950,7 +981,11 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               createdAt: payload.new.created_at,
               updatedAt: payload.new.updated_at
             };
-            setTagmeDbRows(prev => prev.map(x => x.uniqueKey === updated.uniqueKey ? updated : x));
+            setTagmeDbRows(prev => {
+              const next = prev.map(x => x.uniqueKey === updated.uniqueKey ? updated : x);
+              try { localStorage.setItem(metaKey('tagme_db_cache_v1'), JSON.stringify(next)); } catch {}
+              return next;
+            });
             setTaskStatuses(prev => ({
               ...prev,
               [updated.uniqueKey]: { done: updated.done, cancel: updated.cancel, updatedAt: updated.updatedAt }
@@ -962,7 +997,11 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           } else if (payload.eventType === 'DELETE') {
             const delKey = payload.old?.unique_key;
             if (delKey) {
-              setTagmeDbRows(prev => prev.filter(x => x.uniqueKey !== delKey));
+              setTagmeDbRows(prev => {
+                const next = prev.filter(x => x.uniqueKey !== delKey);
+                try { localStorage.setItem(metaKey('tagme_db_cache_v1'), JSON.stringify(next)); } catch {}
+                return next;
+              });
             }
           }
         }
@@ -972,7 +1011,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [isDemo]);
+  }, [isDemo, activeTagmeTable, metaKey]);
 
   // Helper for direct Supabase updates
   const updateTagme3atDbField = async (itemKey: string, field: string, value: any, customTimestamp?: string, customAuthor?: string) => {
@@ -1004,31 +1043,36 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     const currentUser = customAuthor || profile?.name || localStorage.getItem('user_editor_name') || 'مستخدم';
     const cleanKey = String(itemKey || '').replace(/^tgm-/, '').trim().toLowerCase();
 
-    // Optimistic UI update
-    setTagmeDbRows(prev => prev.map(item => {
-      const itemK = String(item.uniqueKey || item.id || '').replace(/^tgm-/, '').trim().toLowerCase();
-      if (itemK === cleanKey || item.uniqueKey === itemKey || item.id === itemKey || item.name === itemKey) {
-        const next = { ...item, [field]: value, updatedAt: nowIso };
-        if (field === 'done' && value) {
-          next.doneUpdatedAt = nowIso;
+    // Optimistic UI update + sync localStorage cache immediately so refresh never reverts to stale notes
+    lastTagmeUpdatedAtRef.current = null;
+    setTagmeDbRows(prev => {
+      const nextList = prev.map(item => {
+        const itemK = String(item.uniqueKey || item.id || '').replace(/^tgm-/, '').trim().toLowerCase();
+        if (itemK === cleanKey || item.uniqueKey === itemKey || item.id === itemKey || item.name === itemKey) {
+          const next = { ...item, [field]: value, updatedAt: nowIso };
+          if (field === 'done' && value) {
+            next.doneUpdatedAt = nowIso;
+          }
+          if (field === 'missing_details' || field === 'missingDetails' || field === 'cancel') {
+            next.missing_details = value;
+            next.missingDetails = value;
+            next.cancel = value;
+          }
+          if (field === 'notesMarketing') {
+            next.notesMarketingUpdatedAt = nowIso;
+            next.notesMarketingUpdatedBy = currentUser;
+          }
+          if (field === 'notesEditors') {
+            next.notesEditorsUpdatedAt = nowIso;
+            next.notesEditorsUpdatedBy = currentUser;
+          }
+          return next;
         }
-        if (field === 'missing_details' || field === 'missingDetails' || field === 'cancel') {
-          next.missing_details = value;
-          next.missingDetails = value;
-          next.cancel = value;
-        }
-        if (field === 'notesMarketing') {
-          next.notesMarketingUpdatedAt = nowIso;
-          next.notesMarketingUpdatedBy = currentUser;
-        }
-        if (field === 'notesEditors') {
-          next.notesEditorsUpdatedAt = nowIso;
-          next.notesEditorsUpdatedBy = currentUser;
-        }
-        return next;
-      }
-      return item;
-    }));
+        return item;
+      });
+      try { localStorage.setItem(metaKey('tagme_db_cache_v1'), JSON.stringify(nextList)); } catch {}
+      return nextList;
+    });
 
     try {
       const updatePayload: any = {
@@ -7290,9 +7334,9 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   }, [isTagme3at, combinedData, taskStatuses]);
 
   const reelsStatusCounts = useMemo(() => {
-    if (!isReelsStage) return { All: 0, Done: 0, Missing: 0, Canceled: 0, Filmed: 0, Pending: 0 };
+    if (!isReelsStage) return { All: 0, Done: 0, Edit: 0, Missing: 0, Canceled: 0, Filmed: 0, Pending: 0, Unassigned: 0 };
     
-    let all = 0, done = 0, missing = 0, canceled = 0, filmed = 0, pending = 0, unassigned = 0;
+    let all = 0, done = 0, edit = 0, missing = 0, canceled = 0, filmed = 0, pending = 0, unassigned = 0;
 
     combinedData.forEach((item: any) => {
       const searchVal = searchQuery.trim().toLowerCase();
@@ -7319,7 +7363,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
       if (!matchesSearch) return;
 
-      if (isMyTasksOnly && currentUserName && !searchVal) {
+      if (isMyTasksOnly && currentUserName) {
         const me = currentUserName.toLowerCase().trim();
         const meFirstName = me.split(/[\s._-]+/)[0];
         
@@ -7380,6 +7424,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         const by = String(item.by || '');
         const editorCol = String(item.editorCol || '');
         const creator = String(item.creator || '');
+        const extraName = String(item.extraName || '');
         const code = String(item.code || item.name || item.filingName || item.val || item.id || '').toLowerCase();
         const notes = `${item.notes || ''} ${item.notesMarketing || ''} ${item.notesEditors || ''} ${item.creatorNotes || ''}`.toLowerCase();
 
@@ -7387,7 +7432,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         const codeMatches = codeTokens.some(tok => tok.length > 2 && aliasList.some(a => tok === a || a.startsWith(tok) || tok.startsWith(a)));
         const notesMatches = aliasList.some(a => a.length > 2 && (notes.includes(`المبتكر: ${a}`) || notes.includes(a)));
 
-        const isAssignedToMe = matchesVal(editor) || matchesVal(by) || matchesVal(editorCol) || matchesVal(creator) || codeMatches || notesMatches;
+        const isAssignedToMe = matchesVal(editor) || matchesVal(by) || matchesVal(editorCol) || matchesVal(creator) || matchesVal(extraName) || codeMatches || notesMatches;
         if (!isAssignedToMe) return;
       }
 
@@ -7443,12 +7488,14 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
       all++;
       const isDone = item.done === true || item.done === 'TRUE' || String(item.done).toLowerCase() === 'true';
+      const isEditChecked = item.editCheck === true || item.edit_check === true || String(item.editCheck).toLowerCase() === 'true' || String(item.edit_check).toLowerCase() === 'true';
       const isProblem = activeGid === '0' && (item.problem === true || item.problem === 'TRUE' || String(item.problem).toLowerCase() === 'true');
       const isMissing = item.missingDetails === true || item.missingDetails === 'TRUE' || String(item.missingDetails).toLowerCase() === 'true' || isProblem;
       const isCanceled = item.canceled === true || item.canceled === 'TRUE' || String(item.canceled).toLowerCase() === 'true';
       const isFilmed = item.filmed === true || item.filmed === 'TRUE' || String(item.filmed).toLowerCase() === 'true';
 
       if (isDone) done++;
+      if (isEditChecked && !isCanceled) edit++;
       if (!isDone && !isCanceled && isMissing) missing++;
       if (isCanceled) canceled++;
       if (isFilmed) filmed++;
@@ -7461,7 +7508,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       if (!isDone && !isCanceled && !isMissing && isUnassigned) unassigned++;
     });
 
-    return { All: all, Done: done, Missing: missing, Canceled: canceled, Filmed: filmed, Pending: pending, Unassigned: unassigned };
+    return { All: all, Done: done, Edit: edit, Missing: missing, Canceled: canceled, Filmed: filmed, Pending: pending, Unassigned: unassigned };
   }, [combinedData, isReelsStage, activeGid, searchQuery, isMyTasksOnly, currentUserName, colFilters]);
 
   const filteredData = useMemo(() => {
@@ -7542,6 +7589,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         const by = String(item.by || '');
         const editorCol = String(item.editorCol || '');
         const creator = String(item.creator || '');
+        const extraName = String(item.extraName || '');
         const code = String(item.code || item.name || item.filingName || item.val || item.id || '').toLowerCase();
         const notes = `${item.notes || ''} ${item.notesMarketing || ''} ${item.notesEditors || ''} ${item.creatorNotes || ''}`.toLowerCase();
 
@@ -7549,7 +7597,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         const codeMatches = codeTokens.some(tok => tok.length > 2 && aliasList.some(a => tok === a || a.startsWith(tok) || tok.startsWith(a)));
         const notesMatches = aliasList.some(a => a.length > 2 && (notes.includes(`المبتكر: ${a}`) || notes.includes(a)));
 
-        const isAssignedToMe = matchesVal(editor) || matchesVal(by) || matchesVal(editorCol) || matchesVal(creator) || codeMatches || notesMatches;
+        const isAssignedToMe = matchesVal(editor) || matchesVal(by) || matchesVal(editorCol) || matchesVal(creator) || matchesVal(extraName) || codeMatches || notesMatches;
         if (!isAssignedToMe) return false;
       }
 
@@ -7576,12 +7624,14 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
       if (isReelsStage && statusFilter !== 'All') {
         const isDone = item.done === true || item.done === 'TRUE' || String(item.done).toLowerCase() === 'true';
+        const isEditChecked = item.editCheck === true || item.edit_check === true || String(item.editCheck).toLowerCase() === 'true' || String(item.edit_check).toLowerCase() === 'true';
         const isProblem = activeGid === '0' && (item.problem === true || item.problem === 'TRUE' || String(item.problem).toLowerCase() === 'true');
         const isMissing = item.missingDetails === true || item.missingDetails === 'TRUE' || String(item.missingDetails).toLowerCase() === 'true' || isProblem;
         const isCanceled = item.canceled === true || item.canceled === 'TRUE' || String(item.canceled).toLowerCase() === 'true';
         const isFilmed = item.filmed === true || item.filmed === 'TRUE' || String(item.filmed).toLowerCase() === 'true';
 
         if (statusFilter === 'Done' && !isDone) return false;
+        if (statusFilter === 'Edit' && (!isEditChecked || isCanceled)) return false;
         if (statusFilter === 'Missing' && (isDone || isCanceled || !isMissing)) return false;
         if (statusFilter === 'Canceled' && !isCanceled) return false;
         if (statusFilter === 'Filmed' && !isFilmed) return false;
@@ -9951,6 +10001,11 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               title={isMyTasksOnly ? 'عرض كل المهام' : `عرض المهام المسندة إلى (${currentUserName})`}
             >
               <span>مهامي فقط ({currentUserName.split(' ')[0]}) 🎯</span>
+              {isMyTasksOnly && (
+                <span className="px-2 py-0.5 rounded-full bg-rose-500/30 text-rose-100 font-mono text-[10px] font-black">
+                  {filteredData.length}
+                </span>
+              )}
             </button>
 
             {/* Admin Active Term Lock Switcher Control */}
@@ -9986,7 +10041,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
 
 
-            <div className="flex gap-2 p-1.5 bg-white/5 rounded-2xl border border-white/10">
+            <div className="flex flex-wrap items-center gap-2 p-1.5 bg-white/5 rounded-2xl border border-white/10 max-w-full">
               {isOperations && (
                 <>
                   <div className="flex items-center gap-2 px-4 border-r border-white/10 group">
@@ -10142,10 +10197,11 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               )}
 
               {isReelsStage && (
-                <div className="flex items-center gap-1.5" dir="rtl">
+                <div className="flex flex-wrap items-center gap-1.5 max-w-full" dir="rtl">
                   {[
                     { id: 'All', label: 'الكل' },
                     { id: 'Done', label: 'DONE ✅' },
+                    ...(activeGid === '1939073164' ? [{ id: 'Edit', label: 'EDIT ✏️' }] : []),
                     { id: 'Missing', label: 'تفاصيل ناقصة ⚠️' },
                     { id: 'Canceled', label: 'Cancel ❌' },
                     { id: 'Filmed', label: 'اتصور 🎬' },
@@ -10162,13 +10218,16 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                         className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                           statusFilter === f.id
                             ? f.id === 'Done' ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20'
+                              : f.id === 'Edit' ? 'bg-blue-500 text-white shadow-md shadow-blue-500/30'
                               : f.id === 'Missing' ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20'
                               : f.id === 'Canceled' ? 'bg-rose-500 text-white shadow-md shadow-rose-500/20'
                               : f.id === 'Filmed' ? 'bg-cyan-500 text-white shadow-md shadow-cyan-500/20'
                               : f.id === 'Unassigned' ? 'bg-rose-500 text-white shadow-md shadow-rose-500/30 ring-2 ring-rose-400/50'
                               : f.id === 'Pending' ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
                               : 'bg-primary text-white shadow-md shadow-primary/30'
-                            : 'bg-white/5 text-muted border border-white/10 hover:bg-white/10 hover:text-white'
+                            : f.id === 'Edit'
+                              ? 'bg-blue-500/10 text-blue-300 border border-blue-500/25 hover:bg-blue-500/20 hover:text-blue-200'
+                              : 'bg-white/5 text-muted border border-white/10 hover:bg-white/10 hover:text-white'
                         }`}
                       >
                         <span>{f.label}</span>
@@ -11663,7 +11722,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                           const candidates = [key, item.uniqueKey, item.id, item.name].filter(Boolean).map(c => String(c).trim().toLowerCase().replace(/^tgm-/, ''));
                           return candidates.some(c => c === ck || c.includes(ck) || ck.includes(c));
                         }) || (item.editor && item.editor.toLowerCase() === profile?.name?.toLowerCase());
-                        return <TagmeRow key={idx} showPostpone={isMarag3atMode} onTogglePostpone={(k: string, v: boolean) => updateTagme3atDbField(k, 'postponed', v)} onToggleIntro={(k: string, v: boolean) => updateTagme3atDbField(k, 'intro', v)} onUpdateIntroDate={(k: string, v: string) => updateTagme3atDbField(k, 'introDate', v)} item={item} index={idx} isSimple={tagmeViewMode === 'SIMPLE'} onUpdateEditor={handleUpdateEditor} editorsList={editorsList} onUpdateEditorNotes={handleUpdateEditorNotes} onUpdateMarketingNotes={handleUpdateMarketingNotes} opSheetsList={opSheetsList} branchesList={branchesList} onUpdateOpSheet={handleUpdateOpSheet} onUpdateBranch={handleUpdateBranch} onUpdateDate={handleUpdateDate} isGlowing={isGlowing} liveData={liveData} canRaisePriority={canRaisePriority || isItemPri} priorityLimit={tabLimit} onStatusChange={handleStatusChange} isSubscribed={isSubscribed} onToggleSubscribe={() => toggleSubscribe(item.uniqueKey || key)} priorityOverride={isItemPri} statusOverride={taskStatuses[key] || taskStatuses[item.uniqueKey] || taskStatuses[item.id] || (item.done !== undefined || item.cancel !== undefined || item.missingDetails !== undefined || item.missing_details !== undefined ? { done: item.done === true, cancel: item.cancel === true || item.missingDetails === true || item.missing_details === true, missingDetails: item.missingDetails === true || item.missing_details === true || item.cancel === true } : undefined)} onUpdateThumbnailLink={handleUpdateThumbnailLink} onUpdateTime={handleUpdateTime} onUpdateYoutubeLink={handleUpdateYoutubeLink} onUpdateUploaded={handleUpdateUploaded} onShowPriorityLimitModal={(limit: number) => setPriorityLimitModal({ isOpen: true, limit })} />;
+                        return <TagmeRow key={item.uniqueKey || item.id || key || idx} showPostpone={isMarag3atMode} onTogglePostpone={(k: string, v: boolean) => updateTagme3atDbField(k, 'postponed', v)} onToggleIntro={(k: string, v: boolean) => updateTagme3atDbField(k, 'intro', v)} onUpdateIntroDate={(k: string, v: string) => updateTagme3atDbField(k, 'introDate', v)} item={item} index={idx} isSimple={tagmeViewMode === 'SIMPLE'} onUpdateEditor={handleUpdateEditor} editorsList={editorsList} onUpdateEditorNotes={handleUpdateEditorNotes} onUpdateMarketingNotes={handleUpdateMarketingNotes} opSheetsList={opSheetsList} branchesList={branchesList} onUpdateOpSheet={handleUpdateOpSheet} onUpdateBranch={handleUpdateBranch} onUpdateDate={handleUpdateDate} isGlowing={isGlowing} liveData={liveData} canRaisePriority={canRaisePriority || isItemPri} priorityLimit={tabLimit} onStatusChange={handleStatusChange} isSubscribed={isSubscribed} onToggleSubscribe={() => toggleSubscribe(item.uniqueKey || key)} priorityOverride={isItemPri} statusOverride={taskStatuses[key] || taskStatuses[item.uniqueKey] || taskStatuses[item.id] || (item.done !== undefined || item.cancel !== undefined || item.missingDetails !== undefined || item.missing_details !== undefined ? { done: item.done === true, cancel: item.cancel === true || item.missingDetails === true || item.missing_details === true, missingDetails: item.missingDetails === true || item.missing_details === true || item.cancel === true } : undefined)} onUpdateThumbnailLink={handleUpdateThumbnailLink} onUpdateTime={handleUpdateTime} onUpdateYoutubeLink={handleUpdateYoutubeLink} onUpdateUploaded={handleUpdateUploaded} onShowPriorityLimitModal={(limit: number) => setPriorityLimitModal({ isOpen: true, limit })} />;
                       }
                       if (activeGid === '0') {
                         const isSubscribed = Boolean(

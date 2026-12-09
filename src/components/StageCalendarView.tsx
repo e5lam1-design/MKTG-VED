@@ -10,7 +10,8 @@ import {
   Sparkles,
   Layers,
   Search,
-  BookOpen
+  BookOpen,
+  GripVertical
 } from 'lucide-react';
 
 interface StageCalendarViewProps {
@@ -22,6 +23,7 @@ interface StageCalendarViewProps {
   onTagmeToggle?: (item: any, activeLabel: string, nextVal: boolean) => void;
   onToggleDelivered?: (rowKey: string, nextVal: boolean) => void;
   onUpdateDate?: (rowKey: string, newDate: string) => void;
+  onDateChange?: (item: any, newDate: string) => void;
   getChipColor?: (val: string) => any;
   getWeekColor?: (w: string) => string;
   parseDriveLink?: (url: string) => any;
@@ -46,6 +48,7 @@ export const StageCalendarView: React.FC<StageCalendarViewProps> = ({
   onTagmeToggle,
   onToggleDelivered,
   onUpdateDate,
+  onDateChange,
   getChipColor,
   getWeekColor,
   parseDriveLink
@@ -70,6 +73,80 @@ export const StageCalendarView: React.FC<StageCalendarViewProps> = ({
   const [searchFilter, setSearchFilter] = useState('');
   const [selectedSubject, setSelectedSubject] = useState('All');
   const [showUndated, setShowUndated] = useState(false);
+  const [draggingItem, setDraggingItem] = useState<{ key: string; item: any; sourceDate: string } | null>(null);
+  const [dragOverDate, setDragOverDate] = useState<string | null>(null);
+
+  const canReschedule = Boolean(onDateChange || onUpdateDate);
+
+  const handleCardDragStart = (e: React.DragEvent, rowKey: string, item: any, sourceDate: string) => {
+    if (!canReschedule) return;
+    setDraggingItem({ key: rowKey, item, sourceDate });
+    e.dataTransfer.effectAllowed = 'move';
+    try {
+      e.dataTransfer.setData('text/plain', JSON.stringify({ key: rowKey, sourceDate }));
+    } catch {
+      // ignore dataTransfer errors in restricted contexts
+    }
+  };
+
+  const handleCardDragEnd = () => {
+    setDraggingItem(null);
+    setDragOverDate(null);
+  };
+
+  const handleCellDragOver = (e: React.DragEvent, targetDateStr: string) => {
+    if (!canReschedule) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverDate !== targetDateStr) {
+      setDragOverDate(targetDateStr);
+    }
+  };
+
+  const handleCellDragEnter = (e: React.DragEvent, targetDateStr: string) => {
+    if (!canReschedule) return;
+    e.preventDefault();
+    setDragOverDate(targetDateStr);
+  };
+
+  const handleCellDragLeave = (e: React.DragEvent, targetDateStr: string) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+      setDragOverDate(prev => (prev === targetDateStr ? null : prev));
+    }
+  };
+
+  const handleCellDrop = (e: React.DragEvent, targetDateStr: string) => {
+    if (!canReschedule) return;
+    e.preventDefault();
+    setDragOverDate(null);
+
+    let dragged = draggingItem;
+    if (!dragged) {
+      try {
+        const raw = e.dataTransfer.getData('text/plain');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.key) {
+            const found = items.find((i: any) => (i.uniqueKey || i.id) === parsed.key);
+            if (found) {
+              dragged = { key: parsed.key, item: found, sourceDate: parsed.sourceDate || '' };
+            }
+          }
+        }
+      } catch {
+        // ignore invalid payload
+      }
+    }
+
+    setDraggingItem(null);
+    if (!dragged || dragged.sourceDate === targetDateStr) return;
+
+    if (onDateChange) {
+      onDateChange(dragged.item, targetDateStr);
+    } else if (onUpdateDate) {
+      onUpdateDate(dragged.key, targetDateStr);
+    }
+  };
 
   const currentYear = currentDate.getFullYear();
   const currentMonth = currentDate.getMonth();
@@ -237,7 +314,7 @@ export const StageCalendarView: React.FC<StageCalendarViewProps> = ({
               </span>
             </div>
             <p className="text-xs text-muted/80 mt-1 arabic-text">
-              عرض وجدولة الدروس والمراجعات على مدار الشهر مع إمكانية المتابعة والتحكم المباشر.
+              عرض وجدولة الدروس والمراجعات على مدار الشهر — اسحب أي حصة وأفلتها في يوم آخر لتغيير تاريخها مباشرة.
             </p>
           </div>
         </div>
@@ -367,12 +444,19 @@ export const StageCalendarView: React.FC<StageCalendarViewProps> = ({
           {calendarDays.map((cell) => {
             const dayItems = itemsByDate[cell.dateStr] || [];
             const hasItems = dayItems.length > 0;
+            const isDropTarget = dragOverDate === cell.dateStr && Boolean(draggingItem) && draggingItem?.sourceDate !== cell.dateStr;
 
             return (
               <div
                 key={cell.dateStr}
-                className={`min-h-[140px] p-2.5 border-b border-l border-white/5 last:border-l-0 flex flex-col justify-between transition-colors relative group ${
-                  !cell.isCurrentMonth
+                onDragOver={(e) => handleCellDragOver(e, cell.dateStr)}
+                onDragEnter={(e) => handleCellDragEnter(e, cell.dateStr)}
+                onDragLeave={(e) => handleCellDragLeave(e, cell.dateStr)}
+                onDrop={(e) => handleCellDrop(e, cell.dateStr)}
+                className={`min-h-[140px] p-2.5 border-b border-l border-white/5 last:border-l-0 flex flex-col justify-between transition-all relative group ${
+                  isDropTarget
+                    ? 'ring-2 ring-inset ring-indigo-400/80 bg-indigo-500/15 opacity-100 z-10'
+                    : !cell.isCurrentMonth
                     ? 'bg-black/25 opacity-40'
                     : cell.isToday
                     ? 'bg-primary/[0.07] ring-1 ring-primary/40'
@@ -412,10 +496,19 @@ export const StageCalendarView: React.FC<StageCalendarViewProps> = ({
                     const subjectColors = getChipColor ? getChipColor(item.subject || '') : null;
                     const weekColorClass = getWeekColor && item.week ? getWeekColor(item.week) : 'bg-white/10 text-white';
 
+                    const isDraggingThis = draggingItem?.key === rowKey;
+
                     return (
                       <div
                         key={rowKey}
+                        draggable={canReschedule}
+                        onDragStart={(e) => handleCardDragStart(e, rowKey, item, cell.dateStr)}
+                        onDragEnd={handleCardDragEnd}
                         className={`p-2 rounded-xl border text-[11px] font-bold transition-all relative flex flex-col gap-1 shadow-sm ${
+                          canReschedule ? 'cursor-grab active:cursor-grabbing' : ''
+                        } ${
+                          isDraggingThis ? 'opacity-40 scale-95 ring-2 ring-indigo-400/60' : ''
+                        } ${
                           isReview
                             ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
                             : isUploaded
@@ -423,17 +516,22 @@ export const StageCalendarView: React.FC<StageCalendarViewProps> = ({
                             : 'bg-white/5 border-white/10 text-white/90 hover:border-primary/40'
                         }`}
                       >
-                        {/* Top Row: Subject & Week */}
+                        {/* Top Row: Grip + Subject & Week */}
                         <div className="flex items-center justify-between gap-1">
-                          {item.subject && (
-                            <span 
-                              className={`text-[9px] font-black px-2 py-0.5 rounded-md uppercase tracking-wider ${
-                                subjectColors?.bg || 'bg-white/10'
-                              } ${subjectColors?.text || 'text-white'} ${subjectColors?.border || 'border-transparent'}`}
-                            >
-                              {item.subject}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1 min-w-0">
+                            {canReschedule && (
+                              <GripVertical size={11} className="text-white/30 shrink-0" />
+                            )}
+                            {item.subject && (
+                              <span 
+                                className={`text-[9px] font-black px-2 py-0.5 rounded-md uppercase tracking-wider truncate ${
+                                  subjectColors?.bg || 'bg-white/10'
+                                } ${subjectColors?.text || 'text-white'} ${subjectColors?.border || 'border-transparent'}`}
+                              >
+                                {item.subject}
+                              </span>
+                            )}
+                          </div>
 
                           {item.week && (
                             <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-md arabic-text truncate max-w-[80px] ${weekColorClass}`}>
@@ -501,6 +599,8 @@ export const StageCalendarView: React.FC<StageCalendarViewProps> = ({
                                 href={item.youtubeLink}
                                 target="_blank"
                                 rel="noreferrer"
+                                draggable={false}
+                                onClick={(e) => e.stopPropagation()}
                                 className="text-rose-400 hover:text-rose-300 transition-colors p-0.5"
                                 title="فتح لينك الفيديو / اليوتيوب"
                               >
@@ -512,6 +612,8 @@ export const StageCalendarView: React.FC<StageCalendarViewProps> = ({
                                 href={parseDriveLink(item.thumbnailLink).url}
                                 target="_blank"
                                 rel="noreferrer"
+                                draggable={false}
+                                onClick={(e) => e.stopPropagation()}
                                 className="text-cyan-400 hover:text-cyan-300 transition-colors p-0.5"
                                 title="معاينة الصورة المصغرة (Thumbnail)"
                               >
@@ -560,10 +662,17 @@ export const StageCalendarView: React.FC<StageCalendarViewProps> = ({
                 const rowKey = item.uniqueKey || item.id || `undated-${uIdx}`;
                 const isUploaded = item.delivered === true || item.check2 === true || item.received === true || item.uploaded === true || item.uploaded === 'TRUE' || item.uploaded === 'true';
 
+                const isDraggingThis = draggingItem?.key === rowKey;
+
                 return (
                   <div 
                     key={rowKey}
-                    className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col justify-between gap-2.5"
+                    draggable={canReschedule}
+                    onDragStart={(e) => handleCardDragStart(e, rowKey, item, '')}
+                    onDragEnd={handleCardDragEnd}
+                    className={`p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col justify-between gap-2.5 transition-all ${
+                      canReschedule ? 'cursor-grab active:cursor-grabbing hover:border-indigo-400/40' : ''
+                    } ${isDraggingThis ? 'opacity-40 scale-95 ring-2 ring-indigo-400/60' : ''}`}
                   >
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
@@ -589,8 +698,12 @@ export const StageCalendarView: React.FC<StageCalendarViewProps> = ({
                         <input
                           type="date"
                           onChange={(e) => {
-                            if (e.target.value && onUpdateDate) {
-                              onUpdateDate(rowKey, e.target.value);
+                            if (e.target.value) {
+                              if (onDateChange) {
+                                onDateChange(item, e.target.value);
+                              } else if (onUpdateDate) {
+                                onUpdateDate(rowKey, e.target.value);
+                              }
                             }
                           }}
                           className="px-2 py-1 bg-[#0b1019] border border-white/10 rounded-lg text-xs font-bold text-white outline-none cursor-pointer focus:border-primary"

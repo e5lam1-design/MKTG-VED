@@ -684,11 +684,49 @@ export const TagmeRow = ({
   );
 };
 
-export const StageRow = ({ item, index, tagmeTransfers, onTagmeToggle, activeLabel, isGlowing, onUpdateDate, onUpdateWeek, onUpdateThumbnailLink, onUpdateTime, onUpdateYoutubeLink, onUpdateUploaded, onToggleDelivered, onDeleteRow }: any) => {
+export const StageRow = ({
+  item,
+  index,
+  tagmeTransfers,
+  onTagmeToggle,
+  activeLabel,
+  isGlowing,
+  onUpdateDate,
+  onUpdateWeek,
+  onUpdateThumbnailLink,
+  onUpdateTime,
+  onUpdateYoutubeLink,
+  onUpdateUploaded,
+  onToggleDelivered,
+  onDeleteRow,
+  isMarag3atPilot = false,
+  linkedMarag3at = null,
+  onUpdateStageMarketingNotes,
+  onToggleStageIntro,
+  onUpdateStageIntroDate,
+  onToggleStagePriority,
+}: any) => {
   const { profile } = useAuth();
   const rowKey = item.uniqueKey || generateKey(item);
   const itemKey = 'tgm-' + rowKey;
   const isTagmeChecked = item.isTagme3a === true || (tagmeTransfers || []).some((i: any) => i.uniqueKey === itemKey);
+
+  // Pilot (Junior 5 in /marag3at): derive effective review status & synced fields from linked marag3at_26 row with fallback to stage row
+  // Note: In tagme3at_26/marag3at_26, clicking "تفاصيل ناقصة" (missing_details) also sets legacy `cancel = true`,
+  // so just like TagmeRow, `missingDetails || cancel` maps to AMBER/YELLOW (صفرا), never red.
+  const effDone = linkedMarag3at ? linkedMarag3at.done === true : item.done === true;
+  const effMissing = linkedMarag3at
+    ? (linkedMarag3at.missingDetails === true || linkedMarag3at.missing_details === true || linkedMarag3at.cancel === true)
+    : (item.missingDetails === true || item.missing_details === true || item.cancel === true);
+  const effPostponed = linkedMarag3at ? linkedMarag3at.postponed === true : item.postponed === true;
+  const effPriority = !effDone && (linkedMarag3at ? linkedMarag3at.priority === true : item.priority === true);
+  const effIntro = linkedMarag3at ? linkedMarag3at.intro === true : item.intro === true;
+  const effIntroDate = linkedMarag3at?.introDate || linkedMarag3at?.intro_date || item.introDate || item.intro_date || '';
+  const effNotesMarketing = (linkedMarag3at?.notesMarketing !== undefined && linkedMarag3at?.notesMarketing !== '')
+    ? linkedMarag3at.notesMarketing
+    : (item.notesMarketing || linkedMarag3at?.notesMarketing || '');
+  const effNotesMarketingUpdatedAt = linkedMarag3at?.notesMarketingUpdatedAt || item.notesMarketingUpdatedAt || item.updatedAt;
+  const effNotesMarketingUpdatedBy = linkedMarag3at?.notesMarketingUpdatedBy || item.notesMarketingUpdatedBy;
   const [received, setReceived] = useState(item.delivered === true || item.check2 === true || item.received === true);
   const [weekVal, setWeekVal] = useState(item.week || '');
   const [dateVal, setDateVal] = useState(item.date || item.id || '');
@@ -763,9 +801,17 @@ export const StageRow = ({ item, index, tagmeTransfers, onTagmeToggle, activeLab
       className={`transition-all duration-300 border-b border-white/[0.03] row-hover group/row ${
         isGlowing 
           ? 'bg-emerald-500/20 shadow-[inset_0_0_25px_rgba(16,185,129,0.4)] ring-2 ring-emerald-500/50 border-emerald-500/50 animate-pulse relative z-10' 
-          : isTagmeChecked 
-            ? 'bg-emerald-500/[0.08]' 
-            : ''
+          : isMarag3atPilot
+            ? effDone
+              ? 'bg-emerald-500/[0.08] shadow-[inset_0_0_25px_rgba(16,185,129,0.12)]'
+              : (effMissing || effPostponed)
+                ? 'bg-amber-500/[0.08] shadow-[inset_0_0_25px_rgba(245,158,11,0.14)]'
+                : effPriority
+                  ? 'bg-purple-600/[0.08] shadow-[inset_0_0_25px_rgba(147,51,234,0.14)]'
+                  : ''
+            : isTagmeChecked 
+              ? 'bg-emerald-500/[0.08]' 
+              : ''
       }`}
     >
       <td className="px-4 py-5 text-center">
@@ -804,14 +850,40 @@ export const StageRow = ({ item, index, tagmeTransfers, onTagmeToggle, activeLab
         />
       </td>
       <td className="px-6 py-5" dir="rtl">
-        <div className="flex flex-col text-right min-w-[280px] max-w-[480px]">
-          <span className="text-sm font-bold arabic-text mb-1 whitespace-pre-wrap leading-relaxed tracking-wide text-white/95 break-words">
-            {sortMultiLineLessonName(item.name)}
-          </span>
-          {item.filingName && item.filingName !== item.name && (
-            <span className="text-[10px] text-muted font-black opacity-40 uppercase tracking-[0.15em] break-words">
-              {sortCombinedFilingName(item.filingName, item.name)}
+        <div className={`flex items-center ${isMarag3atPilot ? 'justify-between gap-3.5' : ''} min-w-[280px] max-w-[480px]`}>
+          <div className="flex flex-col text-right flex-1 min-w-0">
+            <span className="text-sm font-bold arabic-text mb-1 whitespace-pre-wrap leading-relaxed tracking-wide text-white/95 break-words">
+              {sortMultiLineLessonName(item.name)}
             </span>
+            {item.filingName && item.filingName !== item.name && (
+              <span className="text-[10px] text-muted font-black opacity-40 uppercase tracking-[0.15em] break-words">
+                {sortCombinedFilingName(item.filingName, item.name)}
+              </span>
+            )}
+          </div>
+          {isMarag3atPilot && (
+            <div
+              className={`w-2.5 h-12 rounded-full shrink-0 transition-all duration-500 ${
+                effDone
+                  ? 'bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.75)]'
+                  : (effMissing || effPostponed)
+                    ? 'bg-amber-500 shadow-[0_0_14px_rgba(245,158,11,0.9)] animate-pulse'
+                    : effPriority
+                      ? 'bg-purple-600 shadow-[0_0_16px_rgba(147,51,234,0.9)] animate-pulse'
+                      : 'bg-white/10 border border-white/10'
+              }`}
+              title={
+                effDone
+                  ? 'مكتمل (Done)'
+                  : effPostponed
+                    ? 'لسه مكملتش تصوير (Postponed)'
+                    : effMissing
+                      ? 'تفاصيل ناقصة / مشكلة'
+                      : effPriority
+                        ? 'أولوية (Priority)'
+                        : 'قيد الانتظار'
+              }
+            />
           )}
         </div>
       </td>
@@ -827,6 +899,58 @@ export const StageRow = ({ item, index, tagmeTransfers, onTagmeToggle, activeLab
           })()
         } />
       </td>
+      {isMarag3atPilot && (
+        <>
+          <td className="px-3 py-5 text-center">
+            <HistoryInput
+              itemKey={rowKey}
+              fieldKey="mktg_notes"
+              value={effNotesMarketing}
+              updatedAt={effNotesMarketingUpdatedAt}
+              updatedBy={effNotesMarketingUpdatedBy}
+              onChange={(val: string, nowIso?: string, user?: string) => onUpdateStageMarketingNotes && onUpdateStageMarketingNotes(val, nowIso, user)}
+              placeholder="أضف ملاحظة..."
+              disabled={!(profile?.role && PERMISSIONS.canEditNotes(profile.role))}
+            />
+          </td>
+          <td className="px-4 py-5 text-center">
+            <button
+              onClick={() => {
+                const nextIntro = !effIntro;
+                if (onToggleStageIntro) onToggleStageIntro(nextIntro);
+                if (nextIntro && !/^\d{4}-\d{2}-\d{2}$/.test(String(effIntroDate || '').trim())) {
+                  const now = new Date();
+                  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                  if (onUpdateStageIntroDate) onUpdateStageIntroDate(todayIso);
+                }
+              }}
+              className={`w-10 h-10 rounded-xl flex items-center justify-center mx-auto transition-all duration-300 cursor-pointer ${
+                effIntro
+                  ? 'bg-sky-500 text-white shadow-[0_0_18px_rgba(14,165,233,0.6)] ring-2 ring-sky-300 scale-105'
+                  : 'bg-white/5 text-muted hover:bg-sky-500/20 hover:text-sky-400 hover:scale-105 active:scale-95'
+              }`}
+              title={effIntro ? 'إلغاء الإنترو (Intro)' : 'إضافة إنترو في الأول (Intro)'}
+            >
+              <Clapperboard size={18} />
+            </button>
+          </td>
+          <td className="px-4 py-5 text-center">
+            <button
+              onClick={() => {
+                if (onToggleStagePriority) onToggleStagePriority(!effPriority);
+              }}
+              className={`w-10 h-10 rounded-xl flex items-center justify-center mx-auto transition-all duration-500 cursor-pointer ${
+                effPriority
+                  ? 'bg-purple-600 text-white shadow-[0_0_20px_rgba(147,51,234,0.65)] ring-2 ring-purple-400 scale-110 animate-pulse'
+                  : 'bg-white/5 text-muted hover:bg-purple-500/20 hover:text-purple-400 hover:scale-105 active:scale-95'
+              }`}
+              title={effPriority ? 'إلغاء الأولوية (Priority)' : 'تفعيل الأولوية (Priority)'}
+            >
+              <AlertCircle size={18} />
+            </button>
+          </td>
+        </>
+      )}
       <td className="px-6 py-5 text-center">
         <button
           onClick={() => onTagmeToggle(item, activeLabel, !isTagmeChecked)}

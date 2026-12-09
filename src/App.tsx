@@ -779,6 +779,9 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   const [marag3atRedirectToast, setMarag3atRedirectToast] = useState<{ id: string; itemName: string; stageLabel: string } | null>(null);
   const [selectedForMerge, setSelectedForMerge] = useState<any[]>([]);
 
+  // Enabled for ALL 9 Marag3at stage sheets (marag3at_j4_26..marag3at_s3_26); strictly false in normal Tagme3at mode
+  const isMarag3atStagePilot = isMarag3atMode && Boolean(activeStageTableMap[activeGid]);
+
   // ─── Direct Supabase Database for Tagme3at (tagme3at_26 / marag3at_26) ───────
   const [tagmeDbRows, setTagmeDbRows] = useState<any[]>(() => {
     try {
@@ -893,7 +896,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   };
 
   useEffect(() => {
-    if (isTagme3at || isAnalyticsTagme) {
+    if (isTagme3at || isAnalyticsTagme || isMarag3atStagePilot) {
       fetchTagmeDb(tagmeDbRows.length > 0);
       // Realtime handles instant updates; only gentle 30-min fallback sync to protect Supabase Egress
       const intervalId = setInterval(() => {
@@ -903,7 +906,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       }, 30 * 60 * 1000);
       return () => clearInterval(intervalId);
     }
-  }, [activeGid, isTagme3at, isAnalyticsTagme]);
+  }, [activeGid, isTagme3at, isAnalyticsTagme, isMarag3atStagePilot]);
 
   // Realtime subscription on tagme3at_26
   useEffect(() => {
@@ -1115,6 +1118,81 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
       if (field === 'done' || field === 'cancel' || field === 'missingDetails' || field === 'missing_details') {
         notifyCoreCountsChanged(['1535230545']);
+      }
+
+      // Reverse sync (marag3at_26 -> target marag3at_<year>_26): mirror shared fields back to the row's stage table & local cache
+      const pilotSyncFields = ['notesMarketing', 'intro', 'introDate', 'intro_date', 'priority', 'done', 'missingDetails', 'missing_details', 'cancel', 'date'];
+      if (isMarag3atMode && !isDemo && pilotSyncFields.includes(field)) {
+        const rawStageKey = String(itemKey || '').replace(/^tgm-/, '');
+        const matchedRow = updatedRows?.[0] || tagmeDbRows.find((r: any) => r.uniqueKey === itemKey || r.id === itemKey);
+        const matchedRowName = matchedRow?.name || '';
+        const normName = String(matchedRowName || '').trim().toLowerCase();
+
+        // Resolve target stage GID: prefer any stageDbByGid already holding this row, else derive via getTargetStage26
+        let targetStageGid = Object.keys(MARAG3AT_STAGE_TABLE_MAP).find((gid) => {
+          const list = stageDbByGid[gid];
+          if (!Array.isArray(list)) return false;
+          return list.some((row: any) => {
+            const rKey = String(row.uniqueKey || row.id || '').replace(/^tgm-/, '').trim().toLowerCase();
+            const rName = String(row.name || '').trim().toLowerCase();
+            return rKey === cleanKey || row.uniqueKey === rawStageKey || (normName && rName === normName);
+          });
+        });
+
+        if (!targetStageGid && matchedRow) {
+          targetStageGid = getTargetStage26({
+            name: matchedRow.name,
+            filingName: matchedRow.filing_name || matchedRow.filingName,
+            stage: matchedRow.op_sheet || matchedRow.opSheet,
+          }).gid;
+        }
+
+        const targetStageTable = targetStageGid ? MARAG3AT_STAGE_TABLE_MAP[targetStageGid] : undefined;
+        if (targetStageGid && targetStageTable) {
+          const stageKeys = [rawStageKey, itemKey].filter(Boolean);
+          const { data: stageUpdated } = await supabase
+            .from(targetStageTable)
+            .update(updatePayload)
+            .in('unique_key', stageKeys)
+            .select('unique_key');
+
+          if ((!stageUpdated || stageUpdated.length === 0) && matchedRowName) {
+            await supabase
+              .from(targetStageTable)
+              .update(updatePayload)
+              .eq('name', matchedRowName);
+          }
+
+          const syncedGid = targetStageGid;
+          lastStageUpdatedAtRef.current[syncedGid] = '';
+          setStageDbByGid(prevMap => {
+            const list = prevMap[syncedGid];
+            if (!Array.isArray(list) || list.length === 0) return prevMap;
+            let changed = false;
+            const nextList = list.map((row: any) => {
+              const rKey = String(row.uniqueKey || row.id || '').replace(/^tgm-/, '').trim().toLowerCase();
+              const rName = String(row.name || '').trim().toLowerCase();
+              if (rKey === cleanKey || row.uniqueKey === rawStageKey || (normName && rName === normName)) {
+                changed = true;
+                const nextRow = { ...row, [field]: value, updatedAt: nowIso };
+                if (field === 'notesMarketing') {
+                  nextRow.notesMarketingUpdatedAt = nowIso;
+                  nextRow.notesMarketingUpdatedBy = currentUser;
+                }
+                if (field === 'missing_details' || field === 'missingDetails' || field === 'cancel') {
+                  nextRow.missingDetails = value;
+                  nextRow.cancel = value;
+                }
+                return nextRow;
+              }
+              return row;
+            });
+            if (!changed) return prevMap;
+            const nextMap = { ...prevMap, [syncedGid]: nextList };
+            try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+            return nextMap;
+          });
+        }
       }
     } catch (err) {
       console.error('Exception updating tagme3at_26 in Supabase:', err);
@@ -1420,6 +1498,15 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             time: i.time || '',
             youtubeLink: i.youtube_link || '',
             uploaded: i.uploaded === true,
+            notesMarketing: i.notes_marketing || '',
+            notesMarketingUpdatedAt: i.notes_marketing_updated_at || i.updated_at || '',
+            notesMarketingUpdatedBy: i.notes_marketing_updated_by || '',
+            intro: i.intro === true,
+            introDate: i.intro_date || '',
+            priority: i.priority === true,
+            done: i.done === true,
+            cancel: i.cancel === true,
+            missingDetails: i.missing_details === true,
             addedAt: i.added_at || i.created_at || '',
             createdAt: i.created_at,
             updatedAt: i.updated_at
@@ -1444,7 +1531,14 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 p.week === m.week &&
                 p.date === m.date &&
                 p.filingName === m.filingName &&
-                p.subject === m.subject
+                p.subject === m.subject &&
+                p.notesMarketing === m.notesMarketing &&
+                p.intro === m.intro &&
+                p.introDate === m.introDate &&
+                p.priority === m.priority &&
+                p.done === m.done &&
+                p.cancel === m.cancel &&
+                p.missingDetails === m.missingDetails
               );
             })
           ) {
@@ -1849,6 +1943,15 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               time: payload.new.time || '',
               youtubeLink: payload.new.youtube_link || '',
               uploaded: payload.new.uploaded === true,
+              notesMarketing: payload.new.notes_marketing || '',
+              notesMarketingUpdatedAt: payload.new.notes_marketing_updated_at || payload.new.updated_at || '',
+              notesMarketingUpdatedBy: payload.new.notes_marketing_updated_by || '',
+              intro: payload.new.intro === true,
+              introDate: payload.new.intro_date || '',
+              priority: payload.new.priority === true,
+              done: payload.new.done === true,
+              cancel: payload.new.cancel === true,
+              missingDetails: payload.new.missing_details === true,
               addedAt: payload.new.added_at || payload.new.created_at || '',
               createdAt: payload.new.created_at,
               updatedAt: payload.new.updated_at
@@ -1871,6 +1974,15 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               time: payload.new.time || '',
               youtubeLink: payload.new.youtube_link || '',
               uploaded: payload.new.uploaded === true,
+              notesMarketing: payload.new.notes_marketing || '',
+              notesMarketingUpdatedAt: payload.new.notes_marketing_updated_at || payload.new.updated_at || '',
+              notesMarketingUpdatedBy: payload.new.notes_marketing_updated_by || '',
+              intro: payload.new.intro === true,
+              introDate: payload.new.intro_date || '',
+              priority: payload.new.priority === true,
+              done: payload.new.done === true,
+              cancel: payload.new.cancel === true,
+              missingDetails: payload.new.missing_details === true,
               addedAt: payload.new.added_at || payload.new.created_at || '',
               createdAt: payload.new.created_at,
               updatedAt: payload.new.updated_at
@@ -1891,7 +2003,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     };
   }, [isDemo, activeGid, isStageTab]);
 
-  const updateStageDbField = async (gid: string, itemKey: string, field: string, value: any) => {
+  const updateStageDbField = async (gid: string, itemKey: string, field: string, value: any, customTimestamp?: string, customAuthor?: string) => {
     const tbl = activeStageTableMap[gid];
     if (!tbl) return;
 
@@ -1908,28 +2020,54 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       thumbnailLink: 'thumbnail_link',
       time: 'time',
       youtubeLink: 'youtube_link',
-      uploaded: 'uploaded'
+      uploaded: 'uploaded',
+      notesMarketing: 'notes_marketing',
+      intro: 'intro',
+      introDate: 'intro_date',
+      priority: 'priority',
+      done: 'done',
+      cancel: 'cancel',
+      missingDetails: 'missing_details'
     };
 
     const col = dbFieldMap[field] || field;
-    const nowIso = new Date().toISOString();
+    const nowIso = customTimestamp || new Date().toISOString();
+    const currentUser = customAuthor || profile?.name || localStorage.getItem('user_editor_name') || 'مستخدم';
 
-    // Optimistic UI update
-    setStageDbRows(prev => prev.map(item => {
-      if (item.uniqueKey === itemKey || item.id === itemKey || (item.dbId && String(item.dbId) === String(itemKey))) {
-        return { ...item, [field]: value, updatedAt: nowIso };
-      }
-      return item;
-    }));
+    // Optimistic UI update + persist localStorage cache
+    lastStageUpdatedAtRef.current[gid] = '';
+    setStageDbByGid(prevMap => {
+      const current = prevMap[gid] || [];
+      const nextList = current.map(item => {
+        if (item.uniqueKey === itemKey || item.id === itemKey || (item.dbId && String(item.dbId) === String(itemKey))) {
+          const next = { ...item, [field]: value, updatedAt: nowIso };
+          if (field === 'notesMarketing') {
+            next.notesMarketingUpdatedAt = nowIso;
+            next.notesMarketingUpdatedBy = currentUser;
+          }
+          return next;
+        }
+        return item;
+      });
+      const nextMap = { ...prevMap, [gid]: nextList };
+      try { localStorage.setItem(metaKey('stage_db_cache_v1'), JSON.stringify(nextMap)); } catch {}
+      return nextMap;
+    });
 
     try {
-      const foundItem = stageDbRows.find(item => item.uniqueKey === itemKey || item.id === itemKey || (item.dbId && String(item.dbId) === String(itemKey)));
+      const foundItem = (stageDbByGid[gid] || stageDbRows).find(item => item.uniqueKey === itemKey || item.id === itemKey || (item.dbId && String(item.dbId) === String(itemKey)));
       const dbKey = foundItem?.uniqueKey || itemKey;
 
-      let query = supabase.from(tbl).update({
+      const updatePayload: any = {
         [col]: value,
         updated_at: nowIso
-      });
+      };
+      if (field === 'notesMarketing') {
+        updatePayload.notes_marketing_updated_at = nowIso;
+        updatePayload.notes_marketing_updated_by = currentUser;
+      }
+
+      let query = supabase.from(tbl).update(updatePayload);
 
       if (foundItem?.uniqueKey) {
         query = query.or(`unique_key.eq.${foundItem.uniqueKey},unique_key.eq.${itemKey}`);
@@ -1960,6 +2098,30 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     } catch (err) {
       console.error(`Exception updating ${tbl} in Supabase:`, err);
     }
+  };
+
+  // Pilot two-way sync handler (marag3at_j5_26 -> marag3at_26) for Marketing Notes, Intro, Intro Date, Priority
+  const handleStagePilotFieldSync = async (
+    stageItem: any,
+    field: 'notesMarketing' | 'intro' | 'introDate' | 'priority',
+    value: any,
+    customTimestamp?: string,
+    customAuthor?: string
+  ) => {
+    const rawKey = stageItem.uniqueKey || generateKey(stageItem);
+    // 1. Save to stage table (marag3at_j5_26) + stageDbByGid cache
+    await updateStageDbField(activeGid, rawKey, field, value, customTimestamp, customAuthor);
+
+    // 2. Find linked marag3at_26 row (by tgm-<rawKey> or trimmed lowercase name) and save there too
+    const tgmKey = 'tgm-' + rawKey;
+    const normName = String(stageItem.name || '').trim().toLowerCase();
+    const linked = (tagmeDbRows || []).find((r: any) =>
+      r.uniqueKey === tgmKey ||
+      r.uniqueKey === rawKey ||
+      (normName && String(r.name || '').trim().toLowerCase() === normName)
+    );
+    const targetMarag3atKey = linked?.uniqueKey || tgmKey;
+    await updateTagme3atDbField(targetMarag3atKey, field, value, customTimestamp, customAuthor);
   };
 
   const handleDeleteStageRow = async (item: any) => {
@@ -2692,6 +2854,30 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       syncState('assigned_dates', updated, itemKey, taskName, 'date', `📅 تم تعديل التاريخ إلى: ${val || 'غير محدد'}`);
       return updated;
     });
+  };
+
+  const handleStageCalendarDateChange = async (stageItem: any, newDateStr: string) => {
+    if (!stageItem || !newDateStr) return;
+    const rawKey = stageItem.uniqueKey || stageItem.id || generateKey(stageItem);
+
+    // 1. Update stage table (stage_*_26 or marag3at_*_26) + stageDbByGid + assignedDates + localStorage cache
+    handleUpdateDate(rawKey, newDateStr);
+
+    // 2. Sync date to linked marag3at_26 / tagme3at_26 row if in Marag3at mode or a linked row exists
+    const tgmKey = 'tgm-' + rawKey;
+    const normName = String(stageItem.name || '').trim().toLowerCase();
+    const linked = (tagmeDbRows || []).find((r: any) =>
+      r.uniqueKey === tgmKey ||
+      r.uniqueKey === rawKey ||
+      (normName && String(r.name || '').trim().toLowerCase() === normName)
+    );
+    if (linked) {
+      await updateTagme3atDbField(linked.uniqueKey, 'date', newDateStr);
+    } else if (isMarag3atMode) {
+      await updateTagme3atDbField(tgmKey, 'date', newDateStr);
+    }
+
+    toast.success(`📅 تم تغيير تاريخ الحصة إلى ${newDateStr}`);
   };
 
   const handleUpdateBunnyLink = (itemKey: string, val: string) => {
@@ -8017,6 +8203,13 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         <th className="px-3 py-4 text-center th-style"><ColFilter colKey="subject" label="المادة" /></th>
         <th className="px-3 py-4 text-center th-style"><ColFilter colKey="branch" label="الفرع" /></th>
         <th className="px-3 py-4 text-center th-style"><ColFilter colKey="opSheet" label="OP Sheet" /></th>
+        {isMarag3atStagePilot && (
+          <>
+            <th className="px-3 py-4 text-center th-style">Marketing Notes</th>
+            <th className="px-4 py-4 text-center th-style text-sky-400 font-bold">Intro</th>
+            <th className="px-4 py-4 text-center th-style text-purple-400 font-bold">Priority</th>
+          </>
+        )}
         <th className="px-6 py-4 text-center th-style">تجميعه ✓</th>
         <th className="px-6 py-4 text-center th-style">Uploaded ✓</th>
         <th className="px-4 py-4 text-center th-style text-purple-400 font-bold">thumbnail LINK</th>
@@ -8224,7 +8417,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     extraNames: uniqueExtraNames
   }), [uniqueBranches, uniqueYears, uniqueTypes, uniqueFormats, editorsList, uniqueExtraNames]);
 
-  const colSpan = isOperations ? 7 : isTagme3at ? (tagmeViewMode === 'SIMPLE' ? 8 : 13) : isStageTab ? 13 : activeGid === '0' ? 18 : activeGid === '1939073164' ? (veViewMode === 'SIMPLE' ? 18 : 23) : activeGid === '1436746012' ? 19 : activeGid === '798246690' ? 16 : 7;
+  const colSpan = isOperations ? 7 : isTagme3at ? (tagmeViewMode === 'SIMPLE' ? 8 : 13) : isStageTab ? (isMarag3atStagePilot ? 16 : 13) : activeGid === '0' ? 18 : activeGid === '1939073164' ? (veViewMode === 'SIMPLE' ? 18 : 23) : activeGid === '1436746012' ? 19 : activeGid === '798246690' ? 16 : 7;
 
   const effectiveLoading = isTagme3at 
     ? (isTagmeDbLoading && tagmeDbRows.length === 0)
@@ -11346,6 +11539,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               onTagmeToggle={handleTagmeToggle}
               onToggleDelivered={handleToggleDelivered}
               onUpdateDate={handleUpdateDate}
+              onDateChange={handleStageCalendarDateChange}
               getChipColor={getChipColor}
               getWeekColor={getWeekColor}
               parseDriveLink={parseDriveLink}
@@ -11810,7 +12004,43 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                         const todayVePriorityCount = todayPriorityCodeSet.size;
                         return <ShootingRow key={item.code || item.id || item.uniqueKey || idx} item={item} index={idx} activeGid={activeGid} onToggleFilmed={handleFilmedToggle} onToggleEditCheck={handleToggleEditCheck} loadingFilmedCode={loadingFilmedCode} onUpdateShootingRow={handleUpdateShootingRow} liveData={liveData} allReelsCodes={allReelsCodesSet} sequenceRegistry={sequenceRegistry} optionsLists={reelsOptionsLists} autofillDrag={autofillDrag} setAutofillDrag={setAutofillDrag} onApplyAutofill={handleApplyAutofill} activeCell={activeCell} setActiveCell={setActiveCell} toast={toast} isSubscribed={isSubscribed} onToggleSubscribe={toggleSubscribe} isSimple={activeGid === '1939073164' && veViewMode === 'SIMPLE'} publishedTasks={publishedTasks} sharedLinks={sharedLinks} onTogglePublish={handleTogglePublish} onUpdateSharedLink={handleUpdateSharedLink} noteAuthors={noteAuthors} canSetVePriority={todayVePriorityCount < todayVePriorityLimit} todayVePriorityCount={todayVePriorityCount} todayVePriorityLimit={todayVePriorityLimit} onVePriorityLimitBlocked={(blockedItem: any) => setVePriorityLimitModal({ isOpen: true, count: todayVePriorityCount, limit: todayVePriorityLimit, dayName: ARABIC_DAY_NAMES[todayDayIdx] || '', pendingItem: blockedItem })} />;
                       }
-                      return <StageRow key={idx} item={item} index={idx} tagmeTransfers={tagmeTransfers} onTagmeToggle={handleTagmeToggle} activeLabel={activeLabel} isGlowing={isGlowing} onUpdateDate={handleUpdateDate} onUpdateWeek={handleUpdateWeek} onUpdateThumbnailLink={handleUpdateThumbnailLink} onUpdateTime={handleUpdateTime} onUpdateYoutubeLink={handleUpdateYoutubeLink} onUpdateUploaded={handleUpdateUploaded} onToggleDelivered={handleToggleDelivered} onDeleteRow={handleDeleteStageRow} />;
+                      const stageRowKey = item.uniqueKey || generateKey(item);
+                      const linkedMarag3atRow = isMarag3atStagePilot
+                        ? (tagmeDbRows || []).find((r: any) => {
+                            const rKey = String(r.uniqueKey || r.id || '');
+                            const normItemName = String(item.name || '').trim().toLowerCase();
+                            return (
+                              rKey === 'tgm-' + stageRowKey ||
+                              rKey === stageRowKey ||
+                              (normItemName && String(r.name || '').trim().toLowerCase() === normItemName)
+                            );
+                          }) || null
+                        : null;
+                      return (
+                        <StageRow
+                          key={item.uniqueKey || item.id || stageRowKey || idx}
+                          item={item}
+                          index={idx}
+                          tagmeTransfers={tagmeTransfers}
+                          onTagmeToggle={handleTagmeToggle}
+                          activeLabel={activeLabel}
+                          isGlowing={isGlowing}
+                          onUpdateDate={handleUpdateDate}
+                          onUpdateWeek={handleUpdateWeek}
+                          onUpdateThumbnailLink={handleUpdateThumbnailLink}
+                          onUpdateTime={handleUpdateTime}
+                          onUpdateYoutubeLink={handleUpdateYoutubeLink}
+                          onUpdateUploaded={handleUpdateUploaded}
+                          onToggleDelivered={handleToggleDelivered}
+                          onDeleteRow={handleDeleteStageRow}
+                          isMarag3atPilot={isMarag3atStagePilot}
+                          linkedMarag3at={linkedMarag3atRow}
+                          onUpdateStageMarketingNotes={(val: string, nowIso?: string, user?: string) => handleStagePilotFieldSync(item, 'notesMarketing', val, nowIso, user)}
+                          onToggleStageIntro={(nextIntro: boolean) => handleStagePilotFieldSync(item, 'intro', nextIntro)}
+                          onUpdateStageIntroDate={(nextDate: string) => handleStagePilotFieldSync(item, 'introDate', nextDate)}
+                          onToggleStagePriority={(nextPri: boolean) => handleStagePilotFieldSync(item, 'priority', nextPri)}
+                        />
+                      );
                     }) : (
                       <motion.tr initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                         <td colSpan={colSpan} className="py-40 text-center opacity-30">

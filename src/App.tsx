@@ -835,6 +835,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           notesMarketingUpdatedAt: i.notes_marketing_updated_at || i.updated_at,
           notesMarketingUpdatedBy: i.notes_marketing_updated_by || '',
           editor: i.editor || '',
+          editorAssignedBy: i.editor_assigned_by || '',
+          editorAssignedAt: i.editor_assigned_at || '',
           notesEditors: i.notes_editors || '',
           notesEditorsUpdatedAt: i.notes_editors_updated_at || i.updated_at,
           notesEditorsUpdatedBy: i.notes_editors_updated_by || '',
@@ -865,6 +867,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 p.notesEditors === m.notesEditors &&
                 p.notesMarketing === m.notesMarketing &&
                 p.editor === m.editor &&
+                p.editorAssignedBy === m.editorAssignedBy &&
+                p.editorAssignedAt === m.editorAssignedAt &&
                 p.done === m.done &&
                 p.priority === m.priority &&
                 p.cancel === m.cancel &&
@@ -930,6 +934,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               notesMarketingUpdatedAt: payload.new.notes_marketing_updated_at || payload.new.updated_at,
               notesMarketingUpdatedBy: payload.new.notes_marketing_updated_by || '',
               editor: payload.new.editor || '',
+              editorAssignedBy: payload.new.editor_assigned_by || '',
+              editorAssignedAt: payload.new.editor_assigned_at || '',
               notesEditors: payload.new.notes_editors || '',
               notesEditorsUpdatedAt: payload.new.notes_editors_updated_at || payload.new.updated_at,
               notesEditorsUpdatedBy: payload.new.notes_editors_updated_by || '',
@@ -966,6 +972,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               notesMarketingUpdatedAt: payload.new.notes_marketing_updated_at || payload.new.updated_at,
               notesMarketingUpdatedBy: payload.new.notes_marketing_updated_by || '',
               editor: payload.new.editor || '',
+              editorAssignedBy: payload.new.editor_assigned_by || '',
+              editorAssignedAt: payload.new.editor_assigned_at || '',
               notesEditors: payload.new.notes_editors || '',
               notesEditorsUpdatedAt: payload.new.notes_editors_updated_at || payload.new.updated_at,
               notesEditorsUpdatedBy: payload.new.notes_editors_updated_by || '',
@@ -1045,6 +1053,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     const nowIso = customTimestamp || new Date().toISOString();
     const currentUser = customAuthor || profile?.name || localStorage.getItem('user_editor_name') || 'مستخدم';
     const cleanKey = String(itemKey || '').replace(/^tgm-/, '').trim().toLowerCase();
+    const isUnassignedEditorVal = field === 'editor' && (!value || String(value).trim() === '' || String(value).trim() === 'غير محدد' || String(value).trim().toLowerCase() === 'unassigned' || String(value).trim() === '---');
 
     // Optimistic UI update + sync localStorage cache immediately so refresh never reverts to stale notes
     lastTagmeUpdatedAtRef.current = null;
@@ -1055,6 +1064,10 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           const next = { ...item, [field]: value, updatedAt: nowIso };
           if (field === 'done' && value) {
             next.doneUpdatedAt = nowIso;
+          }
+          if (field === 'editor') {
+            next.editorAssignedBy = isUnassignedEditorVal ? '' : currentUser;
+            next.editorAssignedAt = isUnassignedEditorVal ? '' : nowIso;
           }
           if (field === 'missing_details' || field === 'missingDetails' || field === 'cancel') {
             next.missing_details = value;
@@ -1082,6 +1095,10 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         [col]: value,
         updated_at: nowIso
       };
+      if (field === 'editor') {
+        updatePayload.editor_assigned_by = isUnassignedEditorVal ? '' : currentUser;
+        updatePayload.editor_assigned_at = isUnassignedEditorVal ? null : nowIso;
+      }
       if (field === 'missing_details' || field === 'missingDetails' || field === 'cancel') {
         updatePayload.missing_details = value;
         updatePayload.cancel = value;
@@ -1342,6 +1359,96 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
   const stageTable = activeStageTableMap[activeGid];
   const isStageTab = !!stageTable;
+
+  // ─── OP 26/27 Filmed RE Lessons Counter (for 5th KPI card in /marag3at header) ─────
+  const computeOp27ReStats = useCallback((list: any[]) => {
+    if (!Array.isArray(list)) return { filmed: 0, total: 0, pct: 0 };
+    let total = 0;
+    let filmed = 0;
+    for (const t of list) {
+      const rawName = String(t?.filingName || t?.fullName || t?.name || '').trim().toUpperCase();
+      if (!rawName.startsWith('RE')) continue;
+      total++;
+      if (t?.bunnyVideoId && t?.bunnyLibraryId) filmed++;
+    }
+    return { filmed, total, pct: total > 0 ? Math.round((filmed / total) * 100) : 0 };
+  }, []);
+
+  const [op27ReFilmedStats, setOp27ReFilmedStats] = useState<{ filmed: number; total: number; pct: number }>(() => {
+    try {
+      const saved = localStorage.getItem('op27_tasks_live');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          let total = 0;
+          let filmed = 0;
+          for (const t of parsed) {
+            const rawName = String(t?.filingName || t?.fullName || t?.name || '').trim().toUpperCase();
+            if (!rawName.startsWith('RE')) continue;
+            total++;
+            if (t?.bunnyVideoId && t?.bunnyLibraryId) filmed++;
+          }
+          return { filmed, total, pct: total > 0 ? Math.round((filmed / total) * 100) : 0 };
+        }
+      }
+    } catch {}
+    return { filmed: 0, total: 0, pct: 0 };
+  });
+
+  useEffect(() => {
+    if (!isMarag3atMode) return;
+    let isCancelled = false;
+
+    const refreshFromCache = () => {
+      try {
+        const saved = localStorage.getItem('op27_tasks_live');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0 && !isCancelled) {
+            setOp27ReFilmedStats(computeOp27ReStats(parsed));
+            return parsed.length;
+          }
+        }
+      } catch {}
+      return 0;
+    };
+
+    const cachedLen = refreshFromCache();
+
+    // Lightweight one-time background fetch from /api/sync-op27?action=latest so count is always fresh
+    fetch('/api/sync-op27?action=latest')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (isCancelled) return;
+        if (data && data.success && Array.isArray(data.tasks) && data.tasks.length > 0) {
+          if (data.tasks.length >= cachedLen) {
+            setOp27ReFilmedStats(computeOp27ReStats(data.tasks));
+            try { localStorage.setItem('op27_tasks_live', JSON.stringify(data.tasks)); } catch {}
+          }
+        }
+      })
+      .catch(() => {});
+
+    const onCustomUpdate = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (Array.isArray(detail) && detail.length > 0) {
+        setOp27ReFilmedStats(computeOp27ReStats(detail));
+      } else {
+        refreshFromCache();
+      }
+    };
+    const onStorageUpdate = (e: StorageEvent) => {
+      if (e.key === 'op27_tasks_live') refreshFromCache();
+    };
+
+    window.addEventListener('op27_tasks_updated', onCustomUpdate);
+    window.addEventListener('storage', onStorageUpdate);
+    return () => {
+      isCancelled = true;
+      window.removeEventListener('op27_tasks_updated', onCustomUpdate);
+      window.removeEventListener('storage', onStorageUpdate);
+    };
+  }, [isMarag3atMode, computeOp27ReStats]);
 
   // ─── Marag3at Mini Progress & 9-Stages Live Overview (only in /marag3at) ─────
   const [marag3atGlobalStats, setMarag3atGlobalStats] = useState<{
@@ -2284,6 +2391,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             editCheck: i.edit_check === true,
             edit_check: i.edit_check === true,
             editor: i.editor || i.editor_col || '',
+            editorAssignedBy: i.editor_assigned_by || '',
+            editorAssignedAt: i.editor_assigned_at || '',
             driveFinal: i.drive_final || '',
             canceled: i.canceled === true,
             hardDriveStatus: i.hard_drive_status || null,
@@ -2311,6 +2420,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             editorNotes: i.editor_notes || '',
             driveRaw: i.drive_raw || i.data_files || '',
             editorCol: i.editor_col || i.editor || '',
+            editorAssignedBy: i.editor_assigned_by || '',
+            editorAssignedAt: i.editor_assigned_at || '',
             done: i.done === true,
             driveFinal: i.drive_final || '',
             canceled: i.canceled === true,
@@ -2393,6 +2504,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 problem: i.problem === true,
                 done: i.done === true,
                 editor: i.editor || '',
+                editorAssignedBy: i.editor_assigned_by || '',
+                editorAssignedAt: i.editor_assigned_at || '',
                 driveFinal: i.drive_final || '',
                 canceled: i.canceled === true,
                 hardDriveStatus: i.hard_drive_status || null,
@@ -2420,6 +2533,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 editorNotes: i.editor_notes || '',
                 driveRaw: i.drive_raw || '',
                 editorCol: i.editor_col || '',
+                editorAssignedBy: i.editor_assigned_by || '',
+                editorAssignedAt: i.editor_assigned_at || '',
                 done: i.done === true,
                 driveFinal: i.drive_final || '',
                 canceled: i.canceled === true,
@@ -2459,6 +2574,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 problem: i.problem === true,
                 done: i.done === true,
                 editor: i.editor || '',
+                editorAssignedBy: i.editor_assigned_by || '',
+                editorAssignedAt: i.editor_assigned_at || '',
                 driveFinal: i.drive_final || '',
                 canceled: i.canceled === true,
                 hardDriveStatus: i.hard_drive_status || null,
@@ -2486,6 +2603,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 editorNotes: i.editor_notes || '',
                 driveRaw: i.drive_raw || '',
                 editorCol: i.editor_col || '',
+                editorAssignedBy: i.editor_assigned_by || '',
+                editorAssignedAt: i.editor_assigned_at || '',
                 done: i.done === true,
                 driveFinal: i.drive_final || '',
                 canceled: i.canceled === true,
@@ -5793,6 +5912,19 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       }
     }
 
+    // Track editor assignment author & timestamp whenever editor/editor_col changes (Ve, Shooting, CUTS)
+    const prevEditorAssignVal = String(prevItem?.editorCol ?? prevItem?.editor ?? '').trim();
+    const nextEditorAssignVal = String(updatedItem?.editorCol ?? updatedItem?.editor ?? '').trim();
+    if ((dbPayload.editor !== undefined || dbPayload.editor_col !== undefined) && nextEditorAssignVal !== prevEditorAssignVal) {
+      const isCleared = !nextEditorAssignVal || nextEditorAssignVal === 'غير محدد' || nextEditorAssignVal.toLowerCase() === 'unassigned' || nextEditorAssignVal === '---';
+      const assigner = profile?.name || currentUserName || localStorage.getItem('user_editor_name') || 'Unknown';
+      const assignedIso = new Date().toISOString();
+      dbPayload.editor_assigned_by = isCleared ? '' : assigner;
+      dbPayload.editor_assigned_at = isCleared ? null : assignedIso;
+      updatedItem.editorAssignedBy = isCleared ? '' : assigner;
+      updatedItem.editorAssignedAt = isCleared ? '' : assignedIso;
+    }
+
     // 1. Optimistic UI update
     setReelsDbRows(prev => prev.map(r => (r.code === oldCode || r.id === oldCode) ? updatedItem : r));
     setLiveData((prev: any[]) => {
@@ -5964,8 +6096,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           toast.success("تم تحديث الصف بنجاح في Supabase! 🚀");
         }
 
-        // Two-way priority sync between Shooting (reels_shooting_26) <-> Ve (reels_ve_26)
-        if ((activeGid === '1436746012' || activeGid === '1939073164') && (dbPayload.priority !== undefined || dbPayload.priority_date !== undefined)) {
+        // Two-way priority / editor-assignment sync between Shooting (reels_shooting_26) <-> Ve (reels_ve_26)
+        if ((activeGid === '1436746012' || activeGid === '1939073164') && (dbPayload.priority !== undefined || dbPayload.priority_date !== undefined || dbPayload.editor_assigned_by !== undefined)) {
           const syncTargetCode = String(updatedItem.code || oldCode || '').trim();
           if (syncTargetCode) {
             const otherTable = activeGid === '1436746012' ? 'reels_ve_26' : 'reels_shooting_26';
@@ -5973,6 +6105,11 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             const syncPatch: Record<string, any> = { updated_at: new Date().toISOString() };
             if (dbPayload.priority !== undefined) syncPatch.priority = Boolean(updatedItem.priority);
             if (dbPayload.priority_date !== undefined) syncPatch.priority_date = updatedItem.priorityDate || '';
+            if (dbPayload.editor_assigned_by !== undefined) {
+              syncPatch.editor_col = updatedItem.editorCol || '';
+              syncPatch.editor_assigned_by = updatedItem.editorAssignedBy || '';
+              syncPatch.editor_assigned_at = updatedItem.editorAssignedAt || null;
+            }
             await supabase.from(otherTable).update(syncPatch).ilike('code', syncTargetCode);
             setReelsDbByGid(prev => {
               const list = prev[otherGid];
@@ -5981,7 +6118,11 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 ...prev,
                 [otherGid]: list.map((r: any) =>
                   String(r.code || '').trim().toLowerCase() === syncTargetCode.toLowerCase()
-                    ? { ...r, priority: Boolean(updatedItem.priority), priorityDate: updatedItem.priorityDate || '' }
+                    ? {
+                        ...r,
+                        ...(dbPayload.priority !== undefined ? { priority: Boolean(updatedItem.priority), priorityDate: updatedItem.priorityDate || '' } : {}),
+                        ...(dbPayload.editor_assigned_by !== undefined ? { editorCol: updatedItem.editorCol || '', editorAssignedBy: updatedItem.editorAssignedBy || '', editorAssignedAt: updatedItem.editorAssignedAt || '' } : {}),
+                      }
                     : r
                 ),
               };
@@ -9079,8 +9220,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             return (
               <div className="w-full pt-2" dir="rtl">
                 <div className="rounded-2xl bg-gradient-to-l from-indigo-950/35 via-[#0d1424]/85 to-[#0a101d]/90 border border-white/[0.08] p-3.5 shadow-[0_10px_30px_rgba(0,0,0,0.3)] space-y-3">
-                  {/* Row 1: 4 Sleek KPI Cards */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {/* Row 1: 5 Sleek KPI Cards */}
+                  <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
                     {/* 1. Active Tab Progress */}
                     <div className={`px-3.5 py-2.5 rounded-xl border transition-all ${
                       tabPct === 100 && tabTotal > 0
@@ -9168,6 +9309,34 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                         <span className="font-bold text-rose-300">{marag3atGlobalStats.uploadedCount} / {marag3atGlobalStats.uploadedBase}</span>
                       </div>
                     </div>
+
+                    {/* 5. Filmed in Operations (OP 26/27 RE with Bunny Link) */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveGid('op27');
+                        setActiveLabel('OP 26/27');
+                      }}
+                      title="عدد حصص المراجعات (RE) التي لها لينك فيديو في OP 26/27 — اضغط للانتقال إلى OP 26/27"
+                      className="px-3.5 py-2.5 rounded-xl bg-cyan-500/[0.06] border border-cyan-500/20 hover:border-cyan-400/40 hover:bg-cyan-500/[0.1] transition-all text-right cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[11px] font-bold text-cyan-200 arabic-text truncate">🎬 تم تصويره بالأوبريشن</span>
+                        <span className="text-xs font-mono font-black text-cyan-300">
+                          {op27ReFilmedStats.pct}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden mb-1.5">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-l from-cyan-400 to-teal-400 shadow-[0_0_8px_rgba(34,211,238,0.5)] transition-all duration-500"
+                          style={{ width: `${Math.min(100, op27ReFilmedStats.pct)}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono">
+                        <span className="arabic-text">له لينك / إجمالي RE</span>
+                        <span className="font-bold text-cyan-300">{op27ReFilmedStats.filmed} / {op27ReFilmedStats.total}</span>
+                      </div>
+                    </button>
                   </div>
 
                   {/* Row 2: 9-Stages Clean Grid (No Scrollbar) */}

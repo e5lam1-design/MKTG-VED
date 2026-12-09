@@ -450,31 +450,66 @@ export const TagmeRow = ({
         </td>
       )}
       <td className="px-3 py-6 text-center min-w-[130px]">
-        {profile?.role && PERMISSIONS.canEditEditors(profile.role) ? (
-          <div className="inline-block min-w-[120px] max-w-[160px]">
-            <InlineCombobox
-              options={editorsList}
-              value={item.editor === 'غير محدد' ? '' : (item.editor || '')}
-              onChange={(val: string) => onUpdateEditor(item.uniqueKey || generateKey(item), val || 'غير محدد')}
-              placeholder="غير محدد"
-            />
-          </div>
-        ) : (
-          <div className="flex justify-center">
-            {(() => {
-              const chip = getChipColor(item.editor);
-              return (
-                <span 
-                  style={chip.style}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border shadow-sm ${chip.bg || ''} ${chip.text || ''} ${chip.border || ''}`}
-                >
-                  {chip.dot && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: chip.dot }} />}
-                  <span>{item.editor || 'غير محدد'}</span>
-                </span>
-              );
-            })()}
-          </div>
-        )}
+        {(() => {
+          const editorVal = String(item.editor || '').trim();
+          const hasEditor = Boolean(editorVal && editorVal !== 'غير محدد' && editorVal.toLowerCase() !== 'unassigned' && editorVal !== '---');
+          const assignedBy = item.editorAssignedBy || item.editor_assigned_by || '';
+          const assignedAt = item.editorAssignedAt || item.editor_assigned_at || '';
+          const formattedTime = assignedAt
+            ? (() => {
+                const d = new Date(assignedAt);
+                return isNaN(d.getTime())
+                  ? ''
+                  : d.toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+              })()
+            : '';
+          const tooltipEl = hasEditor && (assignedBy || formattedTime) ? (
+            <div
+              dir="rtl"
+              className="pointer-events-none opacity-0 group-hover/editor:opacity-100 group-hover/editor:-translate-y-0.5 transition-all duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-[90] whitespace-nowrap rounded-xl bg-[#0b1120]/95 backdrop-blur-md border border-white/15 px-3 py-2 text-right shadow-[0_10px_30px_rgba(0,0,0,0.55)]"
+            >
+              {assignedBy && (
+                <div className="text-[11px] font-black text-white arabic-text leading-snug">
+                  👤 أسنده: <span className="text-sky-300">{assignedBy}</span>
+                </div>
+              )}
+              {formattedTime && (
+                <div className="text-[10px] font-bold text-white/70 arabic-text leading-snug mt-0.5">
+                  🕒 {formattedTime}
+                </div>
+              )}
+              <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px w-2.5 h-2.5 rotate-45 bg-[#0b1120]/95 border-r border-b border-white/15" />
+            </div>
+          ) : null;
+
+          if (profile?.role && PERMISSIONS.canEditEditors(profile.role)) {
+            return (
+              <div className="relative group/editor inline-block min-w-[120px] max-w-[160px]">
+                <InlineCombobox
+                  options={editorsList}
+                  value={item.editor === 'غير محدد' ? '' : (item.editor || '')}
+                  onChange={(val: string) => onUpdateEditor(item.uniqueKey || generateKey(item), val || 'غير محدد')}
+                  placeholder="غير محدد"
+                />
+                {tooltipEl}
+              </div>
+            );
+          }
+
+          const chip = getChipColor(item.editor);
+          return (
+            <div className="relative group/editor inline-flex justify-center">
+              <span 
+                style={chip.style}
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border shadow-sm ${chip.bg || ''} ${chip.text || ''} ${chip.border || ''}`}
+              >
+                {chip.dot && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: chip.dot }} />}
+                <span>{item.editor || 'غير محدد'}</span>
+              </span>
+              {tooltipEl}
+            </div>
+          );
+        })()}
       </td>
       <td className="px-3 py-6 text-center">
         <div className="flex justify-center gap-3">

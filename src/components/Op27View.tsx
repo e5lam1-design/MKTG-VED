@@ -227,7 +227,16 @@ export const Op27View: React.FC<Op27ViewProps> = ({
         if (res.ok) {
           const data = await res.json();
           if (data && data.success && Array.isArray(data.tasks) && data.tasks.length > 0) {
-            setTasks(prev => (data.tasks.length >= prev.length ? data.tasks : prev));
+            setTasks(prev => {
+              const next = data.tasks.length >= prev.length ? data.tasks : prev;
+              try {
+                if (next === data.tasks) {
+                  localStorage.setItem('op27_tasks_live', JSON.stringify(next));
+                }
+                window.dispatchEvent(new CustomEvent('op27_tasks_updated', { detail: next }));
+              } catch {}
+              return next;
+            });
             if (data.syncedAt) {
               const dateObj = new Date(data.syncedAt);
               const timeStr = dateObj.toLocaleDateString('ar-EG', { month: 'numeric', day: 'numeric' }) + ' ' + dateObj.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
@@ -396,6 +405,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
           localStorage.setItem('op27_tasks_live', JSON.stringify(data.tasks));
           localStorage.setItem('op27_last_synced', nowStr);
           localStorage.setItem('op27_last_sync_timestamp', String(Date.now()));
+          window.dispatchEvent(new CustomEvent('op27_tasks_updated', { detail: data.tasks }));
         } catch {}
 
         if (!isSilent) {

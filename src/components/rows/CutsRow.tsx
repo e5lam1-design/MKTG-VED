@@ -783,7 +783,43 @@ export const CutsRow = React.memo(({
       </td>
 
       <AutofillCell colKey="editor" rowIndex={index} value={editForm.editor} autofillDrag={autofillDrag} setAutofillDrag={setAutofillDrag} onApply={onApplyAutofill} activeCell={activeCell} setActiveCell={setActiveCell} liveDataLength={liveData?.length}>
-        <InlineCombobox options={optionsLists?.editors} value={editForm.editor} onChange={(val: string) => handleFieldChange('editor', val)} />
+        {(() => {
+          const editorVal = String(editForm.editor || item.editor || '').trim();
+          const hasEditor = Boolean(editorVal && editorVal !== 'غير محدد' && editorVal.toLowerCase() !== 'unassigned' && editorVal !== '---');
+          const assignedBy = item.editorAssignedBy || item.editor_assigned_by || '';
+          const assignedAt = item.editorAssignedAt || item.editor_assigned_at || '';
+          const formattedTime = assignedAt
+            ? (() => {
+                const d = new Date(assignedAt);
+                return isNaN(d.getTime())
+                  ? ''
+                  : d.toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+              })()
+            : '';
+          return (
+            <div className="relative group/editor inline-flex items-center justify-center w-full">
+              <InlineCombobox options={optionsLists?.editors} value={editForm.editor} onChange={(val: string) => handleFieldChange('editor', val)} />
+              {hasEditor && (assignedBy || formattedTime) && (
+                <div
+                  dir="rtl"
+                  className="pointer-events-none opacity-0 group-hover/editor:opacity-100 group-hover/editor:-translate-y-0.5 transition-all duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-[90] whitespace-nowrap rounded-xl bg-[#0b1120]/95 backdrop-blur-md border border-white/15 px-3 py-2 text-right shadow-[0_10px_30px_rgba(0,0,0,0.55)]"
+                >
+                  {assignedBy && (
+                    <div className="text-[11px] font-black text-white arabic-text leading-snug">
+                      👤 أسنده: <span className="text-sky-300">{assignedBy}</span>
+                    </div>
+                  )}
+                  {formattedTime && (
+                    <div className="text-[10px] font-bold text-white/70 arabic-text leading-snug mt-0.5">
+                      🕒 {formattedTime}
+                    </div>
+                  )}
+                  <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px w-2.5 h-2.5 rotate-45 bg-[#0b1120]/95 border-r border-b border-white/15" />
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </AutofillCell>
 
       <td className="px-4 py-5 text-center">

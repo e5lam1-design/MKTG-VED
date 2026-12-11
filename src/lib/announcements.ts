@@ -207,6 +207,7 @@ export interface GlobalAnnouncement {
   imageUrl?: string;
   media?: AnnouncementMediaItem[];
   slideIntervalSec?: number;
+  gifLoopsPerSlide?: 1 | 2 | 3;
   color: AnnouncementColor;
   is_active: boolean;
   is_poll?: boolean;
@@ -361,6 +362,7 @@ function parseGlobalRowToList(row: any): GlobalAnnouncement[] {
             imageUrl: media[0]?.url || it.imageUrl || undefined,
             media,
             slideIntervalSec: typeof it.slideIntervalSec === 'number' && it.slideIntervalSec >= 2 ? it.slideIntervalSec : 5,
+            gifLoopsPerSlide: it.gifLoopsPerSlide === 1 || it.gifLoopsPerSlide === 2 || it.gifLoopsPerSlide === 3 ? it.gifLoopsPerSlide : 2,
             color: (it.color as AnnouncementColor) || 'purple',
             is_active: true,
             is_poll: isPoll,
@@ -469,10 +471,11 @@ export async function saveGlobalAnnouncements(
     const media = normalizeMedia(item.media, item.imageUrl);
     return {
       ...item,
-      id: item.id || (idx === 0 ? GLOBAL_KEY : `ga_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
+      id: item.id || `ann_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
       media,
       imageUrl: media[0]?.url || undefined,
       slideIntervalSec: typeof item.slideIntervalSec === 'number' && item.slideIntervalSec >= 2 ? item.slideIntervalSec : 5,
+      gifLoopsPerSlide: item.gifLoopsPerSlide === 1 || item.gifLoopsPerSlide === 2 || item.gifLoopsPerSlide === 3 ? item.gifLoopsPerSlide : 2,
       color: item.color || 'purple',
       is_active: true,
       updated_by: item.updated_by || userName || 'المانجر',
@@ -523,6 +526,7 @@ export async function saveGlobalAnnouncement(
     imageUrl?: string;
     media?: AnnouncementMediaItem[];
     slideIntervalSec?: number;
+    gifLoopsPerSlide?: 1 | 2 | 3;
     color: AnnouncementColor;
     is_poll?: boolean;
     poll_data?: PollData;
@@ -532,7 +536,10 @@ export async function saveGlobalAnnouncement(
   userName: string
 ): Promise<{ success: boolean; error?: string }> {
   const existing = await getGlobalAnnouncements();
-  const targetId = announcement.id || existing[0]?.id || GLOBAL_KEY;
+  const targetId =
+    announcement.id ||
+    existing[0]?.id ||
+    `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const media = normalizeMedia(announcement.media, announcement.imageUrl);
   const updatedItem: GlobalAnnouncement = {
     id: targetId,
@@ -541,6 +548,7 @@ export async function saveGlobalAnnouncement(
     imageUrl: media[0]?.url || undefined,
     media,
     slideIntervalSec: announcement.slideIntervalSec || 5,
+    gifLoopsPerSlide: announcement.gifLoopsPerSlide === 1 || announcement.gifLoopsPerSlide === 2 || announcement.gifLoopsPerSlide === 3 ? announcement.gifLoopsPerSlide : 2,
     color: announcement.color || 'purple',
     is_active: true,
     is_poll: announcement.is_poll,
@@ -644,11 +652,16 @@ export async function getAnnouncementViewsMap(
   if (!announcementIds || announcementIds.length === 0) return result;
 
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from('global_announcement_views')
-      .select('id, announcement_id, user_id, user_name, viewed_at')
-      .in('announcement_id', announcementIds)
-      .order('viewed_at', { ascending: false });
+      .select('id, announcement_id, user_id, user_name, viewed_at');
+
+    query =
+      announcementIds.length === 1
+        ? query.eq('announcement_id', announcementIds[0])
+        : query.in('announcement_id', announcementIds);
+
+    const { data, error } = await query.order('viewed_at', { ascending: false });
 
     if (!error && Array.isArray(data)) {
       for (const row of data) {

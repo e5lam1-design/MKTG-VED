@@ -841,6 +841,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           notesEditorsUpdatedAt: i.notes_editors_updated_at || i.updated_at,
           notesEditorsUpdatedBy: i.notes_editors_updated_by || '',
           done: i.done === true,
+          doneBy: i.done_by || '',
+          doneAt: i.done_at || '',
           priority: i.priority === true,
           cancel: i.cancel === true,
           postponed: i.postponed === true,
@@ -870,6 +872,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 p.editorAssignedBy === m.editorAssignedBy &&
                 p.editorAssignedAt === m.editorAssignedAt &&
                 p.done === m.done &&
+                p.doneBy === m.doneBy &&
+                p.doneAt === m.doneAt &&
                 p.priority === m.priority &&
                 p.cancel === m.cancel &&
                 p.postponed === m.postponed &&
@@ -900,7 +904,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   };
 
   useEffect(() => {
-    if (isTagme3at || isAnalyticsTagme || isMarag3atStagePilot) {
+    if (isTagme3at || isAnalyticsTagme || isMarag3atStagePilot || (isMarag3atMode && isOp27)) {
       fetchTagmeDb(tagmeDbRows.length > 0);
       // Realtime handles instant updates; only gentle 30-min fallback sync to protect Supabase Egress
       const intervalId = setInterval(() => {
@@ -910,7 +914,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       }, 30 * 60 * 1000);
       return () => clearInterval(intervalId);
     }
-  }, [activeGid, isTagme3at, isAnalyticsTagme, isMarag3atStagePilot]);
+  }, [activeGid, isTagme3at, isAnalyticsTagme, isMarag3atStagePilot, isMarag3atMode, isOp27]);
 
   // Realtime subscription on tagme3at_26
   useEffect(() => {
@@ -940,6 +944,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               notesEditorsUpdatedAt: payload.new.notes_editors_updated_at || payload.new.updated_at,
               notesEditorsUpdatedBy: payload.new.notes_editors_updated_by || '',
               done: payload.new.done === true,
+              doneBy: payload.new.done_by || '',
+              doneAt: payload.new.done_at || '',
               priority: payload.new.priority === true,
               cancel: payload.new.cancel === true,
               postponed: payload.new.postponed === true,
@@ -978,6 +984,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               notesEditorsUpdatedAt: payload.new.notes_editors_updated_at || payload.new.updated_at,
               notesEditorsUpdatedBy: payload.new.notes_editors_updated_by || '',
               done: payload.new.done === true,
+              doneBy: payload.new.done_by || '',
+              doneAt: payload.new.done_at || '',
               priority: payload.new.priority === true,
               cancel: payload.new.cancel === true,
               postponed: payload.new.postponed === true,
@@ -1062,8 +1070,12 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         const itemK = String(item.uniqueKey || item.id || '').replace(/^tgm-/, '').trim().toLowerCase();
         if (itemK === cleanKey || item.uniqueKey === itemKey || item.id === itemKey || item.name === itemKey) {
           const next = { ...item, [field]: value, updatedAt: nowIso };
-          if (field === 'done' && value) {
-            next.doneUpdatedAt = nowIso;
+          if (field === 'done') {
+            next.doneBy = value ? currentUser : '';
+            next.doneAt = value ? nowIso : '';
+            if (value) {
+              next.doneUpdatedAt = nowIso;
+            }
           }
           if (field === 'editor') {
             next.editorAssignedBy = isUnassignedEditorVal ? '' : currentUser;
@@ -1095,9 +1107,21 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         [col]: value,
         updated_at: nowIso
       };
+      if (field === 'done') {
+        updatePayload.done_by = value ? currentUser : '';
+        updatePayload.done_at = value ? nowIso : null;
+      }
       if (field === 'editor') {
         updatePayload.editor_assigned_by = isUnassignedEditorVal ? '' : currentUser;
         updatePayload.editor_assigned_at = isUnassignedEditorVal ? null : nowIso;
+        recordAuditLog(
+          profile,
+          isUnassignedEditorVal ? 'editor_cleared' : 'editor_updated',
+          itemKey,
+          isUnassignedEditorVal
+            ? `قام بإزالة اسم المونتير في ${isMarag3atMode ? 'مراجعات' : 'تجميعات'}`
+            : `قام بإسناد المونتير "${value}" في ${isMarag3atMode ? 'مراجعات' : 'تجميعات'}`
+        );
       }
       if (field === 'missing_details' || field === 'missingDetails' || field === 'cancel') {
         updatePayload.missing_details = value;
@@ -4979,6 +5003,46 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
     setIsSubmittingAdd(true);
     try {
+      // Cross-mode redirect: manual "+ ADD ENTRY" of an RE- lesson while OUTSIDE /marag3at -> route to Marag3at instead
+      if (
+        !isMarag3atMode &&
+        (activeGid === '1535230545' || isStageTab) &&
+        isMarag3atReLesson({ name: addForm.name, filingName: addForm.filingName })
+      ) {
+        const cleanName = addForm.name.trim();
+        const cleanFiling = addForm.filingName?.trim() || '---';
+        const reStage = getTargetStage26({
+          name: cleanName,
+          filingName: cleanFiling,
+          stage: addForm.val?.trim() || activeLabel || '',
+        });
+        const newKey = `mrg-add-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+        const ok = await routeReLessonToMarag3at(
+          {
+            uniqueKey: newKey,
+            id: newKey,
+            week: 'أسبوع 1',
+            name: cleanName,
+            filingName: cleanFiling,
+            subject: addForm.subject?.trim() || getSubjectFromFiling(cleanName) || 'عام',
+            branch: (addForm.extra && !addForm.extra.includes('يوتيوب') && !addForm.extra.includes('تجميعة')) ? addForm.extra.trim() : '',
+            opSheet: addForm.val?.trim() || reStage.label || 'OP 26/27',
+            date: addForm.id?.trim() || new Date().toISOString().split('T')[0],
+            notesMarketing: addForm.notesMarketing?.trim() || '',
+            editor: addForm.editor?.trim() || 'غير محدد',
+            notesEditors: '',
+            isTagme3a: true,
+          },
+          reStage,
+          cleanName
+        );
+        if (ok) {
+          setShowAddModal(false);
+          setAddForm({ name: '', filingName: '', val: '', id: '', subject: '', extra: '', editor: '', notesMarketing: '' });
+        }
+        return;
+      }
+
       if (activeGid === '1535230545') {
         const newKey = 'tgm-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
         const newTagme = {
@@ -11160,6 +11224,41 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 ...(tagmeDbRows || []).map((r: any) => r.uniqueKey).filter(Boolean),
                 ...(tagmeTransfers || []).map((r: any) => r.uniqueKey).filter(Boolean),
               ])}
+              addedLessonKeys={(() => {
+                const set = new Set<string>();
+                const addRow = (row: any) => {
+                  if (!row) return;
+                  const uKey = String(row.uniqueKey || row.id || '').trim();
+                  if (uKey) {
+                    const lowerKey = uKey.toLowerCase();
+                    set.add(lowerKey);
+                    const noTgm = lowerKey.replace(/^tgm-/, '');
+                    set.add(noTgm);
+                    set.add(noTgm.replace(/^yt-op27-/, ''));
+                  }
+                  if (row.name) {
+                    String(row.name).split(/\r?\n/).forEach((line: string) => {
+                      const cleaned = line.trim().replace(/^\[يوتيوب\]\s*/i, '').trim().toLowerCase();
+                      if (cleaned) set.add(cleaned);
+                    });
+                  }
+                  if (row.filingName) {
+                    String(row.filingName).split(/\r?\n/).forEach((line: string) => {
+                      const cleaned = line.trim().toLowerCase();
+                      if (cleaned && cleaned !== '---') set.add(cleaned);
+                    });
+                  }
+                };
+                (tagmeDbRows || []).forEach(addRow);
+                (tagmeTransfers || []).forEach(addRow);
+                Object.values(stageDbByGid || {}).forEach((list: any) => {
+                  if (Array.isArray(list)) list.forEach(addRow);
+                });
+                Object.values(youtubeItems || {}).forEach((list: any) => {
+                  if (Array.isArray(list)) list.forEach(addRow);
+                });
+                return set;
+              })()}
               onSendToMarag3at={async (taskItem: any, isAdd: boolean) => {
                 const targetStage = getTargetStage26(taskItem);
                 const rawKey = 'yt-op27-' + taskItem.id;

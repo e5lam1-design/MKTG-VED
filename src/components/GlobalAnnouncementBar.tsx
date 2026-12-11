@@ -163,27 +163,117 @@ const COLOR_CONFIGS: Record<AnnouncementColor, ColorConfig> = {
   }
 };
 
+// ─── Real GIF Duration Detector (cached per URL so each GIF plays ~2 loops) ──
+const gifDurationCache = new Map<string, number>();
+
+function isGifUrl(url: string): boolean {
+  if (!url) return false;
+  return /\.gif(?:$|[?#])/i.test(url) || url.startsWith('data:image/gif');
+}
+
+async function getGifDurationMs(url: string): Promise<number> {
+  if (!isGifUrl(url)) return 0;
+  if (gifDurationCache.has(url)) {
+    return gifDurationCache.get(url)!;
+  }
+
+  try {
+    const res = await fetch(url);
+    if (!res.ok) {
+      gifDurationCache.set(url, 0);
+      return 0;
+    }
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+
+    // Verify GIF magic header ("GIF")
+    if (bytes.length < 14 || bytes[0] !== 0x47 || bytes[1] !== 0x49 || bytes[2] !== 0x46) {
+      gifDurationCache.set(url, 0);
+      return 0;
+    }
+
+    let totalMs = 0;
+    for (let i = 6; i < bytes.length - 7; i++) {
+      // Graphic Control Extension: 0x21 0xF9 0x04 <packed> <delay_lo> <delay_hi> <transparent_idx> 0x00
+      if (
+        bytes[i] === 0x21 &&
+        bytes[i + 1] === 0xf9 &&
+        bytes[i + 2] === 0x04 &&
+        bytes[i + 7] === 0x00
+      ) {
+        const delayCs = bytes[i + 4] | (bytes[i + 5] << 8); // 1/100th sec units
+        // Per browser spec, delay <= 1 (<=10ms) defaults to 100ms
+        totalMs += delayCs <= 1 ? 100 : delayCs * 10;
+        i += 7;
+      }
+    }
+
+    gifDurationCache.set(url, totalMs);
+    return totalMs;
+  } catch {
+    gifDurationCache.set(url, 0);
+    return 0;
+  }
+}
+
+function computeSlideDurationMs(
+  url: string,
+  gifLoopMs: number | null,
+  fallbackStaticSec: number,
+  gifLoopsPerSlide: 1 | 2 | 3 = 2
+): number {
+  const loops = gifLoopsPerSlide === 1 || gifLoopsPerSlide === 3 ? gifLoopsPerSlide : 2;
+  if (isGifUrl(url)) {
+    if (gifLoopMs && gifLoopMs > 0) {
+      // Play each GIF 1, 2, or 3 full loops, clamped cleanly between 3s and 45s
+      return Math.min(45000, Math.max(3000, gifLoopMs * loops));
+    }
+    // Fallback if GIF couldn't be fetched/parsed: 5s per loop (5s / 10s / 15s)
+    return 5000 * loops;
+  }
+  // Static images (PNG/JPG/WebP): 5s default (or custom slideIntervalSec if changed)
+  return Math.max(2, fallbackStaticSec || 5) * 1000;
+}
+
 // ─── Auto-playing Looping Media Carousel (1 image/GIF or 2+ Slideshow) ────────
 interface MediaCarouselProps {
   media: AnnouncementMediaItem[];
   slideIntervalSec?: number;
+  gifLoopsPerSlide?: 1 | 2 | 3;
   accentHex?: string;
   onOpenLightbox: (media: AnnouncementMediaItem[], startIndex: number) => void;
+  isLightboxOpen?: boolean;
   compact?: boolean;
+  horizontal?: boolean;
+  mainMessage?: string;
 }
 
 const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
   media,
   slideIntervalSec = 5,
+  gifLoopsPerSlide = 2,
   accentHex = '#a855f7',
   onOpenLightbox,
-  compact = false
+  isLightboxOpen = false,
+  compact = false,
+  horizontal = false,
+  mainMessage
 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
 
   const count = media.length;
   const safeIndex = count > 0 ? currentIndex % count : 0;
+  const activeUrl = count > 0 ? media[safeIndex].url : '';
+  const effectivePaused = isPaused || isLightboxOpen;
+
+  const [slideDurationMs, setSlideDurationMs] = useState<number>(() => {
+    if (!activeUrl) return 5000;
+    const cached = isGifUrl(activeUrl) && gifDurationCache.has(activeUrl)
+      ? gifDurationCache.get(activeUrl)!
+      : null;
+    return computeSlideDurationMs(activeUrl, cached, slideIntervalSec, gifLoopsPerSlide);
+  });
 
   // Reset index when media list shrinks
   useEffect(() => {
@@ -192,49 +282,52 @@ const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
     }
   }, [count, currentIndex]);
 
-  // Auto-advance looping timer when 2+ slides and not paused
+  // Resolve real GIF duration (cached) whenever the active slide URL or loop count changes
   useEffect(() => {
-    if (count < 2 || isPaused) return;
-    const ms = Math.max(2, slideIntervalSec || 5) * 1000;
-    const timer = window.setInterval(() => {
+    if (count < 2 || !activeUrl) return;
+    let cancelled = false;
+
+    if (!isGifUrl(activeUrl)) {
+      setSlideDurationMs(computeSlideDurationMs(activeUrl, null, slideIntervalSec, gifLoopsPerSlide));
+      return;
+    }
+
+    if (gifDurationCache.has(activeUrl)) {
+      setSlideDurationMs(
+        computeSlideDurationMs(activeUrl, gifDurationCache.get(activeUrl)!, slideIntervalSec, gifLoopsPerSlide)
+      );
+      return;
+    }
+
+    // Immediate fallback while fetching/parsing GIF header
+    setSlideDurationMs(computeSlideDurationMs(activeUrl, null, slideIntervalSec, gifLoopsPerSlide));
+
+    getGifDurationMs(activeUrl).then((parsedMs) => {
+      if (!cancelled) {
+        setSlideDurationMs(computeSlideDurationMs(activeUrl, parsedMs, slideIntervalSec, gifLoopsPerSlide));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [count, activeUrl, slideIntervalSec, gifLoopsPerSlide]);
+
+  // Per-slide setTimeout auto-advance (pauses on hover or when Lightbox is open)
+  useEffect(() => {
+    if (count < 2 || effectivePaused) return;
+    const timer = window.setTimeout(() => {
       setCurrentIndex(prev => (prev + 1) % count);
-    }, ms);
-    return () => window.clearInterval(timer);
-  }, [count, isPaused, slideIntervalSec]);
+    }, slideDurationMs);
+    return () => window.clearTimeout(timer);
+  }, [count, safeIndex, activeUrl, slideDurationMs, effectivePaused]);
 
   if (count === 0) return null;
 
   const currentItem = media[safeIndex];
+  const currentCaption = currentItem.caption?.trim() || '';
   const maxHeightClass = compact ? 'max-h-[180px]' : 'max-h-[380px]';
 
-  // Single image / GIF
-  if (count === 1) {
-    return (
-      <div className="relative group inline-block max-w-2xl rounded-2xl overflow-hidden border border-white/15 bg-black/40 shadow-2xl">
-        <img
-          src={currentItem.url}
-          alt={currentItem.caption || 'مرفق الإعلان'}
-          onClick={() => onOpenLightbox(media, 0)}
-          className={`${maxHeightClass} w-auto max-w-full rounded-2xl object-contain cursor-pointer hover:scale-[1.01] hover:brightness-105 transition-all`}
-        />
-        {currentItem.caption && (
-          <div className="px-3.5 py-2 bg-black/75 border-t border-white/10 text-xs text-white/90 font-medium text-center">
-            {currentItem.caption}
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={() => onOpenLightbox(media, 0)}
-          className="absolute bottom-3 left-3 bg-black/80 hover:bg-black text-white px-3 py-1.5 rounded-xl border border-white/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 text-xs font-bold cursor-pointer shadow-lg"
-        >
-          <Maximize2 size={13} />
-          <span>تكبير</span>
-        </button>
-      </div>
-    );
-  }
-
-  // 2+ images / GIFs: Auto-playing looping carousel
   const goPrev = (e: React.MouseEvent) => {
     e.stopPropagation();
     setCurrentIndex(prev => (prev - 1 + count) % count);
@@ -245,40 +338,305 @@ const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
     setCurrentIndex(prev => (prev + 1) % count);
   };
 
+  // Compact 2-Column Horizontal Layout (RTL: Text + Caption + Controls on Right, Media on Left)
+  if (horizontal) {
+    return (
+      <div
+        className="flex flex-col md:flex-row items-center gap-4 select-none"
+        onMouseEnter={() => setIsPaused(true)}
+        onMouseLeave={() => setIsPaused(false)}
+      >
+        {/* Right Column: Main Text + Active Slide Caption + Compact Controls */}
+        <div className="flex-1 min-w-0 w-full text-right space-y-2.5">
+          {mainMessage && (
+            <div className="text-sm md:text-[15px] font-medium text-white/95 leading-relaxed whitespace-pre-wrap select-text">
+              {mainMessage}
+            </div>
+          )}
+
+          {/* Active slide optional explanation (synced live) */}
+          {currentCaption && (
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`hcap-${safeIndex}-${currentCaption}`}
+                initial={{ opacity: 0, y: -3 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 3 }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
+                className="inline-flex items-start gap-2 max-w-full px-3.5 py-2 rounded-xl bg-white/[0.07] border border-white/15 shadow-sm"
+              >
+                <span
+                  className="w-2 h-2 rounded-full mt-1.5 shrink-0"
+                  style={{ backgroundColor: accentHex, boxShadow: `0 0 8px ${accentHex}` }}
+                />
+                <p className="text-xs md:text-[13px] text-white font-bold leading-relaxed whitespace-pre-wrap select-text">
+                  {currentCaption}
+                </p>
+              </motion.div>
+            </AnimatePresence>
+          )}
+
+          {/* Compact Slide Controls & Zoom Hint */}
+          <div className="flex items-center flex-wrap gap-2 pt-0.5">
+            {count >= 2 && (
+              <>
+                <span
+                  className="px-2 py-0.5 rounded-full text-[11px] font-black font-mono border shrink-0"
+                  style={{
+                    backgroundColor: `${accentHex}22`,
+                    borderColor: `${accentHex}55`,
+                    color: '#ffffff'
+                  }}
+                >
+                  {safeIndex + 1} / {count}
+                </span>
+
+                <div className="inline-flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={goPrev}
+                    className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center transition-colors cursor-pointer"
+                    title="الشريحة السابقة"
+                  >
+                    <ChevronRight size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={goNext}
+                    className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 flex items-center justify-center transition-colors cursor-pointer"
+                    title="الشريحة التالية"
+                  >
+                    <ChevronLeft size={13} />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 px-1">
+                  {media.map((_, idx) => {
+                    const active = idx === safeIndex;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCurrentIndex(idx);
+                        }}
+                        aria-label={`الانتقال إلى الشريحة ${idx + 1}`}
+                        className="h-1.5 rounded-full transition-all duration-300 cursor-pointer"
+                        style={{
+                          width: active ? 18 : 6,
+                          backgroundColor: active ? accentHex : 'rgba(255,255,255,0.28)'
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+
+                {isPaused && (
+                  <span className="px-2 py-0.5 rounded-full bg-black/40 border border-white/10 text-[10px] font-bold text-amber-300 flex items-center gap-1">
+                    <Pause size={9} />
+                    <span>متوقف</span>
+                  </span>
+                )}
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onOpenLightbox(media, safeIndex)}
+              className="text-[11px] text-white/60 hover:text-white transition-colors flex items-center gap-1 cursor-pointer mr-auto md:mr-0"
+            >
+              <span>🔍 اضغط على الصورة للتكبير</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Left Column: Generous, Crisp Media Frame */}
+        <div className="w-full md:w-[520px] lg:w-[640px] xl:w-[720px] shrink-0">
+          <div
+            onClick={() => onOpenLightbox(media, safeIndex)}
+            className="relative group rounded-xl overflow-hidden border border-white/10 bg-black/50 shadow-xl cursor-pointer"
+          >
+            <div className="h-[240px] md:h-[280px] lg:h-[310px] w-full flex items-center justify-center bg-black/50 overflow-hidden">
+              {count === 1 ? (
+                <img
+                  src={currentItem.url}
+                  alt={currentCaption || 'مرفق الإعلان'}
+                  className="h-[240px] md:h-[280px] lg:h-[310px] w-full object-contain hover:scale-[1.01] transition-transform"
+                />
+              ) : (
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={`hslide-${safeIndex}-${currentItem.url}`}
+                    initial={{ opacity: 0, x: 18 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -18 }}
+                    transition={{ duration: 0.28, ease: 'easeInOut' }}
+                    className="w-full h-full flex items-center justify-center"
+                  >
+                    <img
+                      src={currentItem.url}
+                      alt={currentCaption || `شريحة ${safeIndex + 1}`}
+                      className="h-[240px] md:h-[280px] lg:h-[310px] w-full object-contain"
+                    />
+                  </motion.div>
+                </AnimatePresence>
+              )}
+            </div>
+
+            {/* Subtle hover maximize badge */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenLightbox(media, safeIndex);
+              }}
+              className="absolute top-2 right-2 z-20 bg-black/75 hover:bg-black text-white p-1.5 rounded-lg border border-white/20 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shadow-md"
+              title="عرض بالحجم الكامل"
+            >
+              <Maximize2 size={13} />
+            </button>
+
+            {/* Thin synced progress bar along bottom edge */}
+            {count >= 2 && (
+              <div className="h-[2.5px] w-full bg-white/10 overflow-hidden">
+                {!effectivePaused && (
+                  <motion.div
+                    key={`hprog-${safeIndex}-${slideDurationMs}`}
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: 1 }}
+                    transition={{ duration: slideDurationMs / 1000, ease: 'linear' }}
+                    className="h-full w-full origin-right"
+                    style={{
+                      backgroundColor: accentHex,
+                      boxShadow: `0 0 8px ${accentHex}99`
+                    }}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Single image / GIF (stacked)
+  if (count === 1) {
+    return (
+      <div className="relative group mx-auto w-full max-w-3xl rounded-2xl overflow-hidden border border-white/10 bg-black/40 shadow-xl">
+        {currentCaption && (
+          <div
+            className="px-4 py-2.5 bg-white/[0.07] backdrop-blur-md border-b border-white/10 text-xs md:text-[13px] text-white/95 font-bold leading-relaxed flex items-center justify-center gap-2 text-center"
+            dir="rtl"
+          >
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: accentHex, boxShadow: `0 0 8px ${accentHex}` }}
+            />
+            <span className="whitespace-pre-wrap select-text">{currentCaption}</span>
+          </div>
+        )}
+        <div className="relative bg-black/40 flex items-center justify-center">
+          <img
+            src={currentItem.url}
+            alt={currentCaption || 'مرفق الإعلان'}
+            onClick={() => onOpenLightbox(media, 0)}
+            className={`w-full ${maxHeightClass} object-contain bg-black/40 cursor-pointer hover:scale-[1.01] hover:brightness-105 transition-all block mx-auto`}
+          />
+          <button
+            type="button"
+            onClick={() => onOpenLightbox(media, 0)}
+            className="absolute bottom-3 left-3 bg-black/80 hover:bg-black text-white px-3 py-1.5 rounded-xl border border-white/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 text-xs font-bold cursor-pointer shadow-lg"
+          >
+            <Maximize2 size={13} />
+            <span>تكبير</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 2+ images / GIFs: Auto-playing looping carousel (stacked)
+
   return (
     <div
-      className="relative group w-full max-w-2xl rounded-2xl overflow-hidden border border-white/15 bg-black/50 shadow-2xl select-none"
+      className="relative group mx-auto w-full max-w-3xl rounded-2xl overflow-hidden border border-white/10 bg-black/40 shadow-xl select-none"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
-      {/* Top badges: slide counter + pause indicator */}
-      <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5">
-        <span className="px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[11px] font-black text-white font-mono shadow-md">
-          {safeIndex + 1} / {count}
-        </span>
-        {isPaused && (
-          <span className="px-2 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[10px] font-bold text-amber-300 flex items-center gap-1">
-            <Pause size={10} />
-            <span>متوقف مؤقتاً</span>
-          </span>
-        )}
-      </div>
-
-      {/* Expand button */}
-      <button
-        type="button"
-        onClick={() => onOpenLightbox(media, safeIndex)}
-        className="absolute top-3 right-3 z-20 bg-black/75 hover:bg-black text-white p-2 rounded-xl border border-white/20 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shadow-lg"
-        title="عرض بالحجم الكامل"
-      >
-        <Maximize2 size={14} />
-      </button>
+      {/* Optional Per-Slide Caption Strip ABOVE the Image/GIF */}
+      {currentCaption && (
+        <div
+          className="px-4 py-2.5 bg-white/[0.07] backdrop-blur-md border-b border-white/10"
+          dir="rtl"
+        >
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={`cap-${safeIndex}-${currentCaption}`}
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.22, ease: 'easeOut' }}
+              className="flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1 text-right">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: accentHex, boxShadow: `0 0 8px ${accentHex}` }}
+                />
+                <p className="text-xs md:text-[13px] text-white/95 font-bold leading-relaxed whitespace-pre-wrap select-text">
+                  {currentCaption}
+                </p>
+              </div>
+              <span
+                className="px-2 py-0.5 rounded-full text-[10px] font-black font-mono shrink-0 border"
+                style={{
+                  backgroundColor: `${accentHex}22`,
+                  borderColor: `${accentHex}55`,
+                  color: '#ffffff'
+                }}
+              >
+                {safeIndex + 1} / {count}
+              </span>
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      )}
 
       {/* Slide Stage */}
       <div
         onClick={() => onOpenLightbox(media, safeIndex)}
         className="relative flex items-center justify-center min-h-[180px] bg-black/40 cursor-pointer overflow-hidden"
       >
+        {/* Top badges: slide counter + pause indicator */}
+        <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5">
+          {!currentCaption && (
+            <span className="px-2.5 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[11px] font-black text-white font-mono shadow-md">
+              {safeIndex + 1} / {count}
+            </span>
+          )}
+          {isPaused && (
+            <span className="px-2 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[10px] font-bold text-amber-300 flex items-center gap-1">
+              <Pause size={10} />
+              <span>متوقف مؤقتاً</span>
+            </span>
+          )}
+        </div>
+
+        {/* Expand button */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenLightbox(media, safeIndex);
+          }}
+          className="absolute top-3 right-3 z-20 bg-black/75 hover:bg-black text-white p-2 rounded-xl border border-white/20 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shadow-lg"
+          title="عرض بالحجم الكامل"
+        >
+          <Maximize2 size={14} />
+        </button>
+
         <AnimatePresence mode="wait">
           <motion.div
             key={`${safeIndex}-${currentItem.url}`}
@@ -290,59 +648,69 @@ const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
           >
             <img
               src={currentItem.url}
-              alt={currentItem.caption || `شريحة ${safeIndex + 1}`}
-              className={`${maxHeightClass} w-auto max-w-full object-contain mx-auto`}
+              alt={currentCaption || `شريحة ${safeIndex + 1}`}
+              className={`w-full ${maxHeightClass} object-contain bg-black/40 mx-auto block`}
             />
           </motion.div>
         </AnimatePresence>
+
+        {/* Prev / Next Controls */}
+        <button
+          type="button"
+          onClick={goPrev}
+          className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/70 hover:bg-black/90 text-white border border-white/20 flex items-center justify-center transition-all opacity-80 group-hover:opacity-100 hover:scale-105 cursor-pointer shadow-lg"
+          title="الشريحة السابقة"
+        >
+          <ChevronRight size={18} />
+        </button>
+        <button
+          type="button"
+          onClick={goNext}
+          className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/70 hover:bg-black/90 text-white border border-white/20 flex items-center justify-center transition-all opacity-80 group-hover:opacity-100 hover:scale-105 cursor-pointer shadow-lg"
+          title="الشريحة التالية"
+        >
+          <ChevronLeft size={18} />
+        </button>
       </div>
 
-      {/* Prev / Next Controls */}
-      <button
-        type="button"
-        onClick={goPrev}
-        className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/70 hover:bg-black/90 text-white border border-white/20 flex items-center justify-center transition-all opacity-80 group-hover:opacity-100 hover:scale-105 cursor-pointer shadow-lg"
-        title="الشريحة السابقة"
-      >
-        <ChevronRight size={18} />
-      </button>
-      <button
-        type="button"
-        onClick={goNext}
-        className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/70 hover:bg-black/90 text-white border border-white/20 flex items-center justify-center transition-all opacity-80 group-hover:opacity-100 hover:scale-105 cursor-pointer shadow-lg"
-        title="الشريحة التالية"
-      >
-        <ChevronLeft size={18} />
-      </button>
-
-      {/* Caption & Dot Indicators */}
-      <div className="px-4 py-2.5 bg-black/70 backdrop-blur-md border-t border-white/10 flex flex-col items-center gap-2">
-        {currentItem.caption && (
-          <p className="text-xs text-white/90 font-medium text-center leading-relaxed">
-            {currentItem.caption}
-          </p>
+      {/* Subtle Per-Slide Progress Bar */}
+      <div className="h-[2.5px] w-full bg-white/10 overflow-hidden">
+        {!effectivePaused && (
+          <motion.div
+            key={`prog-${safeIndex}-${slideDurationMs}`}
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: 1 }}
+            transition={{ duration: slideDurationMs / 1000, ease: 'linear' }}
+            className="h-full w-full origin-right"
+            style={{
+              backgroundColor: accentHex,
+              boxShadow: `0 0 8px ${accentHex}99`
+            }}
+          />
         )}
-        <div className="flex items-center justify-center gap-1.5">
-          {media.map((_, idx) => {
-            const active = idx === safeIndex;
-            return (
-              <button
-                key={idx}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setCurrentIndex(idx);
-                }}
-                aria-label={`الانتقال إلى الشريحة ${idx + 1}`}
-                className="h-2 rounded-full transition-all duration-300 cursor-pointer"
-                style={{
-                  width: active ? 22 : 8,
-                  backgroundColor: active ? accentHex : 'rgba(255,255,255,0.28)'
-                }}
-              />
-            );
-          })}
-        </div>
+      </div>
+
+      {/* Dot Indicators */}
+      <div className="px-4 py-2 bg-black/70 backdrop-blur-md border-t border-white/10 flex items-center justify-center gap-1.5">
+        {media.map((_, idx) => {
+          const active = idx === safeIndex;
+          return (
+            <button
+              key={idx}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setCurrentIndex(idx);
+              }}
+              aria-label={`الانتقال إلى الشريحة ${idx + 1}`}
+              className="h-2 rounded-full transition-all duration-300 cursor-pointer"
+              style={{
+                width: active ? 22 : 8,
+                backgroundColor: active ? accentHex : 'rgba(255,255,255,0.28)'
+              }}
+            />
+          );
+        })}
       </div>
     </div>
   );
@@ -408,6 +776,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
   const [newMediaUrl, setNewMediaUrl] = useState<string>('');
   const [newMediaCaption, setNewMediaCaption] = useState<string>('');
   const [formSlideInterval, setFormSlideInterval] = useState<number>(5);
+  const [formGifLoops, setFormGifLoops] = useState<1 | 2 | 3>(2);
   const [isUploadingMedia, setIsUploadingMedia] = useState<boolean>(false);
 
   // Poll Form
@@ -586,6 +955,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
     setNewMediaUrl('');
     setNewMediaCaption('');
     setFormSlideInterval(5);
+    setFormGifLoops(2);
     setPollTitle('🗳️ استطلاع رأي الفريق');
     setPollQuestion('');
     setPollOptions([
@@ -611,6 +981,11 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
     setNewMediaUrl('');
     setNewMediaCaption('');
     setFormSlideInterval(ann.slideIntervalSec || 5);
+    setFormGifLoops(
+      ann.gifLoopsPerSlide === 1 || ann.gifLoopsPerSlide === 2 || ann.gifLoopsPerSlide === 3
+        ? ann.gifLoopsPerSlide
+        : 2
+    );
 
     if (ann.is_qa && ann.qa_data) {
       setAnnouncementKind('qa');
@@ -674,10 +1049,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
       : undefined;
 
     const targetId =
-      editingAnnId ||
-      (announcements.length === 0
-        ? '__global__'
-        : `ga_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+      editingAnnId || `ann_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
     const safeInterval = Math.max(2, Math.min(30, Number(formSlideInterval) || 5));
     const now = new Date().toISOString();
@@ -696,6 +1068,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
         imageUrl: cleanMedia[0]?.url,
         media: cleanMedia,
         slideIntervalSec: safeInterval,
+        gifLoopsPerSlide: formGifLoops,
         color: formColor,
         is_active: true,
         is_poll: false,
@@ -724,6 +1097,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
         imageUrl: cleanMedia[0]?.url,
         media: cleanMedia,
         slideIntervalSec: safeInterval,
+        gifLoopsPerSlide: formGifLoops,
         color: formColor,
         is_active: true,
         is_poll: false,
@@ -774,6 +1148,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
         imageUrl: cleanMedia[0]?.url,
         media: cleanMedia,
         slideIntervalSec: safeInterval,
+        gifLoopsPerSlide: formGifLoops,
         color: formColor,
         is_active: true,
         is_poll: true,
@@ -1218,25 +1593,26 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
                   transition={{ duration: 0.2 }}
-                  className="px-6 py-4"
+                  className={!isPollMode && !isQaMode && annMedia.length > 0 ? 'px-4 py-3' : 'px-6 py-4'}
                 >
                   {/* CASE 1: Standard Text Announcement */}
                   {!isPollMode && !isQaMode && (
-                    <div className="space-y-4">
-                      {ann.message && (
-                        <div className="text-sm md:text-[15px] font-medium text-white/95 leading-relaxed whitespace-pre-wrap select-text">
-                          {ann.message}
-                        </div>
-                      )}
-                      {annMedia.length > 0 && (
-                        <AnnouncementMediaCarousel
-                          media={annMedia}
-                          slideIntervalSec={ann.slideIntervalSec}
-                          accentHex={activeColor.accentHex}
-                          onOpenLightbox={(m, i) => setLightboxState({ media: m, index: i })}
-                        />
-                      )}
-                    </div>
+                    annMedia.length > 0 ? (
+                      <AnnouncementMediaCarousel
+                        media={annMedia}
+                        slideIntervalSec={ann.slideIntervalSec}
+                        gifLoopsPerSlide={ann.gifLoopsPerSlide}
+                        accentHex={activeColor.accentHex}
+                        isLightboxOpen={!!lightboxState}
+                        horizontal
+                        mainMessage={ann.message}
+                        onOpenLightbox={(m, i) => setLightboxState({ media: m, index: i })}
+                      />
+                    ) : (
+                      <div className="text-sm md:text-[15px] font-medium text-white/95 leading-relaxed whitespace-pre-wrap select-text">
+                        {ann.message}
+                      </div>
+                    )
                   )}
 
                   {/* CASE 2: Interactive Poll */}
@@ -1251,7 +1627,9 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                         <AnnouncementMediaCarousel
                           media={annMedia}
                           slideIntervalSec={ann.slideIntervalSec}
+                          gifLoopsPerSlide={ann.gifLoopsPerSlide}
                           accentHex={activeColor.accentHex}
+                          isLightboxOpen={!!lightboxState}
                           onOpenLightbox={(m, i) => setLightboxState({ media: m, index: i })}
                         />
                       )}
@@ -1416,7 +1794,9 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                               <AnnouncementMediaCarousel
                                 media={annMedia}
                                 slideIntervalSec={ann.slideIntervalSec}
+                                gifLoopsPerSlide={ann.gifLoopsPerSlide}
                                 accentHex={activeColor.accentHex}
+                                isLightboxOpen={!!lightboxState}
                                 onOpenLightbox={(m, i) => setLightboxState({ media: m, index: i })}
                               />
                             </div>
@@ -1501,7 +1881,11 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                   )}
 
                   {/* Footer */}
-                  <div className="mt-3.5 pt-3 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-muted/80 flex-wrap gap-2">
+                  <div
+                    className={`${
+                      !isPollMode && !isQaMode && annMedia.length > 0 ? 'mt-2.5 pt-2' : 'mt-3.5 pt-3'
+                    } border-t border-white/[0.06] flex items-center justify-between text-[11px] text-muted/80 flex-wrap gap-2`}
+                  >
                     <span className="flex items-center gap-1.5">
                       <span>✍️ الناشر:</span>
                       <strong className="text-white/90 font-bold">{ann.updated_by || 'المانجر'}</strong>
@@ -1638,6 +2022,13 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
             </div>
           </div>
 
+          {item.caption && item.caption.trim() && (
+            <div className="w-full max-w-3xl mb-3 px-4 py-2.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 text-xs md:text-sm text-white font-bold text-right leading-relaxed flex items-start gap-2.5 shadow-lg">
+              <span className="w-2 h-2 rounded-full bg-purple-400 mt-1.5 shrink-0" />
+              <span className="flex-1 whitespace-pre-wrap select-text">{item.caption.trim()}</span>
+            </div>
+          )}
+
           <div className="relative flex items-center justify-center">
             {hasMultiple && (
               <button
@@ -1656,7 +2047,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
             <img
               src={item.url}
               alt={item.caption || 'صورة مكبرة'}
-              className="max-h-[80vh] max-w-[90vw] rounded-2xl border border-white/20 shadow-2xl object-contain bg-black/40"
+              className="max-h-[76vh] max-w-[90vw] rounded-2xl border border-white/20 shadow-2xl object-contain bg-black/40"
             />
 
             {hasMultiple && (
@@ -1673,12 +2064,6 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
               </button>
             )}
           </div>
-
-          {item.caption && (
-            <div className="mt-3 px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-xs text-white font-medium text-center max-w-2xl">
-              {item.caption}
-            </div>
-          )}
         </div>
       </div>
     );
@@ -2277,7 +2662,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                   type="text"
                   value={newMediaCaption}
                   onChange={(e) => setNewMediaCaption(e.target.value)}
-                  placeholder="تعليق اختياري للشريحة..."
+                  placeholder="وصف / شرح اختياري يظهر فوق الصورة..."
                   className="bg-black/40 border border-white/15 focus:border-purple-500 rounded-xl px-3 py-2 text-xs text-white placeholder-white/40 focus:outline-none"
                 />
                 <button
@@ -2290,59 +2675,82 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                 </button>
               </div>
 
-              {/* Slideshow interval control (shown when 2+ media items) */}
+              <p className="text-[11px] text-white/55 leading-relaxed">
+                💡 يمكنك كتابة شرح مختصر اختياري لكل صورة / GIF ليظهر <strong className="text-purple-300">فوقها مباشرة</strong> عند العرض (بالإضافة للنص الرئيسي بالأعلى)، أو تركه فارغاً.
+              </p>
+
+              {/* Slideshow Loop Count Segmented Pill Selector (shown when 2+ media items) */}
               {formMedia.length >= 2 && (
-                <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-purple-500/10 border border-purple-500/25 text-xs">
+                <div className="flex items-center justify-between flex-wrap gap-3 p-3 rounded-xl bg-purple-500/10 border border-purple-500/25 text-xs">
                   <span className="flex items-center gap-1.5 text-purple-200 font-bold">
-                    <Clock size={14} className="text-purple-300" />
-                    <span>عرض شرائح تلقائي متكرر ({formMedia.length} شرائح) — مدة كل شريحة:</span>
+                    <Clock size={14} className="text-purple-300 shrink-0" />
+                    <span>🔁 تكرار كل شريحة متحركة قبل الانتقال ({formMedia.length} شرائح):</span>
                   </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <input
-                      type="number"
-                      min={2}
-                      max={30}
-                      value={formSlideInterval}
-                      onChange={(e) => setFormSlideInterval(Math.max(2, Math.min(30, Number(e.target.value) || 5)))}
-                      className="w-16 bg-black/50 border border-purple-400/40 rounded-lg px-2 py-1 text-center text-xs font-black text-white focus:outline-none"
-                    />
-                    <span className="text-[11px] text-purple-200">ثانية</span>
+                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-black/50 border border-purple-400/30 shrink-0">
+                    {(
+                      [
+                        { value: 1 as const, label: '1 مرة' },
+                        { value: 2 as const, label: '2 مرتين' },
+                        { value: 3 as const, label: '3 مرات' }
+                      ]
+                    ).map((opt) => {
+                      const active = formGifLoops === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setFormGifLoops(opt.value)}
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                            active
+                              ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-500/30'
+                              : 'text-purple-200/75 hover:text-white hover:bg-white/10'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
-              {/* Uploaded / Added Media Thumbnails with Caption & Reorder */}
+              {/* Uploaded / Added Media Thumbnails with Prominent Optional Caption & Reorder */}
               {formMedia.length > 0 && (
-                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
                   {formMedia.map((item, idx) => (
                     <div
                       key={`${item.url}-${idx}`}
-                      className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10 flex items-center gap-3"
+                      className="p-3 rounded-2xl bg-white/[0.04] border border-white/15 hover:border-purple-400/40 transition-colors flex items-start gap-3"
                     >
                       <img
                         src={item.url}
                         alt={item.caption || `شريحة ${idx + 1}`}
-                        className="w-16 h-14 rounded-lg object-cover bg-black/50 border border-white/15 shrink-0"
+                        className="w-16 h-16 rounded-xl object-cover bg-black/50 border border-white/15 shrink-0 mt-0.5"
                       />
-                      <div className="flex-1 min-w-0 space-y-1">
-                        <div className="text-[10px] text-white/50 font-mono truncate" dir="ltr">
-                          #{idx + 1} — {item.url}
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-black text-purple-300 flex items-center gap-1.5">
+                            <span className="px-1.5 py-0.5 rounded-md bg-purple-500/20 border border-purple-500/30 text-[10px]">
+                              شريحة #{idx + 1}
+                            </span>
+                            <span className="text-white/75 font-bold">شرح فوق الصورة (اختياري):</span>
+                          </span>
                         </div>
                         <input
                           type="text"
                           value={item.caption || ''}
                           onChange={(e) => handleUpdateMediaCaption(idx, e.target.value)}
-                          placeholder="أضف تعليقاً اختيارياً لهذه الشريحة..."
-                          className="w-full bg-black/40 border border-white/10 focus:border-purple-500 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-white/35 focus:outline-none"
+                          placeholder="وصف / شرح اختياري يظهر فوق الصورة..."
+                          className="w-full bg-black/50 border border-white/15 focus:border-purple-400 focus:ring-2 focus:ring-purple-500/25 rounded-xl px-3 py-2 text-xs text-white placeholder-white/40 focus:outline-none transition-all font-medium"
                         />
                       </div>
-                      <div className="flex flex-col gap-1 shrink-0">
+                      <div className="flex flex-col gap-1 shrink-0 pt-0.5">
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
                             disabled={idx === 0}
                             onClick={() => handleMoveMediaItem(idx, -1)}
-                            className="p-1 rounded-md bg-white/5 hover:bg-white/15 text-white/75 disabled:opacity-30 cursor-pointer"
+                            className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-white/75 disabled:opacity-30 cursor-pointer"
                             title="تحريك لأعلى"
                           >
                             <ArrowUp size={12} />
@@ -2351,7 +2759,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                             type="button"
                             disabled={idx === formMedia.length - 1}
                             onClick={() => handleMoveMediaItem(idx, 1)}
-                            className="p-1 rounded-md bg-white/5 hover:bg-white/15 text-white/75 disabled:opacity-30 cursor-pointer"
+                            className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-white/75 disabled:opacity-30 cursor-pointer"
                             title="تحريك لأسفل"
                           >
                             <ArrowDown size={12} />
@@ -2360,7 +2768,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
                         <button
                           type="button"
                           onClick={() => handleRemoveMediaItem(idx)}
-                          className="p-1 rounded-md bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 flex items-center justify-center cursor-pointer"
+                          className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 flex items-center justify-center cursor-pointer"
                           title="إزالة"
                         >
                           <Trash2 size={12} />

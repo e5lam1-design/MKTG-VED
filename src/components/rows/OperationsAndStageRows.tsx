@@ -513,30 +513,87 @@ export const TagmeRow = ({
       </td>
       <td className="px-3 py-6 text-center">
         <div className="flex justify-center gap-3">
-          <button
-            disabled={isPostponedItem && !done}
-            onClick={() => {
-              if (isPostponedItem && !done) return;
-              const newDone = !done;
-              if (onStatusChange) {
-                onStatusChange(item.uniqueKey || generateKey(item), item.name, item.editor || '', newDone ? 'done' : 'undone');
-              }
-            }}
-            className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-300 ${
-              isPostponedItem && !done
-                ? 'bg-white/5 text-muted opacity-35 cursor-not-allowed'
-                : done 
-                  ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20 scale-105 cursor-pointer' 
-                  : 'bg-white/5 text-muted hover:bg-emerald-500/10 hover:text-emerald-400 hover:scale-105 active:scale-95 cursor-pointer'
-            }`}
-            title={
-              isPostponedItem && !done
-                ? 'لا يمكن عمل Done والمهمة متعلمة (لسه مكملتش تصوير / Postponed) — ألغِ Postponed أولاً'
-                : 'Done'
-            }
-          >
-            <CheckCircle2 size={20} />
-          </button>
+          {(() => {
+            const doneBy = item.doneBy || item.done_by || '';
+            const doneAtRaw = item.doneAt || item.done_at || '';
+            const assignedBy = item.editorAssignedBy || item.editor_assigned_by || '';
+            const assignedAtRaw = item.editorAssignedAt || item.editor_assigned_at || '';
+            const formatArTime = (raw: string) => {
+              if (!raw) return '';
+              const d = new Date(raw);
+              return isNaN(d.getTime())
+                ? ''
+                : d.toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+            };
+            const doneAtFormatted = formatArTime(doneAtRaw);
+            const assignedAtFormatted = formatArTime(assignedAtRaw);
+            const hasDoneInfo = Boolean(doneBy || doneAtFormatted);
+            const hasAssignInfo = Boolean(assignedBy || assignedAtFormatted);
+            return (
+              <div className="relative group/done inline-flex">
+                <button
+                  disabled={isPostponedItem && !done}
+                  onClick={() => {
+                    if (isPostponedItem && !done) return;
+                    const newDone = !done;
+                    if (onStatusChange) {
+                      onStatusChange(item.uniqueKey || generateKey(item), item.name, item.editor || '', newDone ? 'done' : 'undone');
+                    }
+                  }}
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-300 ${
+                    isPostponedItem && !done
+                      ? 'bg-white/5 text-muted opacity-35 cursor-not-allowed'
+                      : done 
+                        ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20 scale-105 cursor-pointer' 
+                        : 'bg-white/5 text-muted hover:bg-emerald-500/10 hover:text-emerald-400 hover:scale-105 active:scale-95 cursor-pointer'
+                  }`}
+                  title={
+                    isPostponedItem && !done
+                      ? 'لا يمكن عمل Done والمهمة متعلمة (لسه مكملتش تصوير / Postponed) — ألغِ Postponed أولاً'
+                      : (done && (hasDoneInfo || hasAssignInfo) ? undefined : 'Done')
+                  }
+                >
+                  <CheckCircle2 size={20} />
+                </button>
+                {done && (hasDoneInfo || hasAssignInfo) && (
+                  <div
+                    dir="rtl"
+                    className="pointer-events-none opacity-0 group-hover/done:opacity-100 group-hover/done:-translate-y-0.5 transition-all duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-[90] whitespace-nowrap rounded-xl bg-[#0b1120]/95 backdrop-blur-md border border-white/15 px-3 py-2 text-right shadow-[0_10px_30px_rgba(0,0,0,0.55)]"
+                  >
+                    {hasDoneInfo && (
+                      <div>
+                        {doneBy && (
+                          <div className="text-[11px] font-black text-white arabic-text leading-snug">
+                            ✅ أنجزها: <span className="text-emerald-300">{doneBy}</span>
+                          </div>
+                        )}
+                        {doneAtFormatted && (
+                          <div className="text-[10px] font-bold text-white/70 arabic-text leading-snug mt-0.5">
+                            🕒 {doneAtFormatted}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {hasAssignInfo && (
+                      <div className={hasDoneInfo ? 'border-t border-white/10 mt-1.5 pt-1.5' : ''}>
+                        {assignedBy && (
+                          <div className="text-[11px] font-black text-white arabic-text leading-snug">
+                            👤 أسندها: <span className="text-sky-300">{assignedBy}</span>
+                          </div>
+                        )}
+                        {assignedAtFormatted && (
+                          <div className="text-[10px] font-bold text-white/70 arabic-text leading-snug mt-0.5">
+                            🕒 {assignedAtFormatted}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-px w-2.5 h-2.5 rotate-45 bg-[#0b1120]/95 border-r border-b border-white/15" />
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           <button
             onClick={() => {
               const newMissing = !isMissing;

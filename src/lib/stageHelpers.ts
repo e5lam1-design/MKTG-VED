@@ -28,7 +28,10 @@ export const isMarag3atReLesson = (item: any): boolean => {
     const lines = String(cand).split(/\r?\n/);
     for (const rawLine of lines) {
       const cleaned = rawLine.trim().replace(/^\[يوتيوب\]\s*/i, '').trim();
-      if (/^RE(?:[\s\-_]|$)/i.test(cleaned)) {
+      if (
+        /^RE(?:[\s\-_]|$)/i.test(cleaned) ||
+        /(?:^|\s)RE[\-_](?:J[456]|M[123]|S[123])\b/i.test(cleaned)
+      ) {
         return true;
       }
     }

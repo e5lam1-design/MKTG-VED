@@ -59,6 +59,7 @@ export interface Op27ViewProps {
   onExecuteSingleTransfer?: (taskItem: any, isAdd: boolean) => void;
   onSendToMarag3at?: (taskItem: any, isAdd: boolean) => void;
   marag3atKeys?: Set<string>;
+  addedLessonKeys?: Set<string>;
   youtubeItems?: { [gid: string]: any[] };
   isMarag3atMode?: boolean;
 }
@@ -175,6 +176,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
   onExecuteSingleTransfer,
   onSendToMarag3at,
   marag3atKeys,
+  addedLessonKeys,
   youtubeItems,
   isMarag3atMode = false
 }) => {
@@ -202,7 +204,25 @@ export const Op27View: React.FC<Op27ViewProps> = ({
               }
             }
             if (it.id) set.add(it.id);
-            if (it.name) set.add(it.name);
+            if (it.name) {
+              set.add(it.name);
+              String(it.name).split(/\r?\n/).forEach(line => {
+                const cleaned = line.trim().replace(/^\[يوتيوب\]\s*/i, '').trim();
+                if (cleaned) {
+                  set.add(cleaned);
+                  set.add(cleaned.toLowerCase());
+                }
+              });
+            }
+            if (it.filingName) {
+              String(it.filingName).split(/\r?\n/).forEach(line => {
+                const cleaned = line.trim();
+                if (cleaned) {
+                  set.add(cleaned);
+                  set.add(cleaned.toLowerCase());
+                }
+              });
+            }
           });
         }
       });
@@ -1237,12 +1257,30 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                   const isCopied = copiedId === task.id;
                   const isSelected = selectedTasks.includes(task.id);
                   const stageShort = getStageShort(task.stage);
+                  const normFull = String(task.fullName || '').trim().toLowerCase();
+                  const normFiling = String(task.filingName || '').trim().toLowerCase();
                   const isTransferred = transferredKeys.has('yt-op27-' + task.id) || 
                     transferredKeys.has(task.id) || 
                     (task.fullName ? transferredKeys.has(task.fullName) : false) ||
+                    (normFull ? transferredKeys.has(normFull) : false) ||
                     (task.filingName ? transferredKeys.has(task.filingName) : false) ||
+                    (normFiling ? transferredKeys.has(normFiling) : false) ||
                     transferredKeys.has(`[يوتيوب] ${task.name || task.fullName}`) || 
                     transferredKeys.has(`[يوتيوب] ${task.fullName || task.name}`);
+                  const isInMarag3atRow = Boolean(
+                    marag3atKeys?.has('tgm-yt-op27-' + task.id) ||
+                    marag3atKeys?.has('yt-op27-' + task.id)
+                  );
+                  const isInAddedSet = Boolean(
+                    addedLessonKeys && (
+                      addedLessonKeys.has(String(task.id).toLowerCase()) ||
+                      addedLessonKeys.has(('yt-op27-' + task.id).toLowerCase()) ||
+                      addedLessonKeys.has(('tgm-yt-op27-' + task.id).toLowerCase()) ||
+                      (normFull && addedLessonKeys.has(normFull)) ||
+                      (normFiling && addedLessonKeys.has(normFiling))
+                    )
+                  );
+                  const isAlreadyAdded = isTransferred || isInMarag3atRow || isInAddedSet;
 
                   return (
                     <motion.tr
@@ -1250,8 +1288,12 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                       initial={{ opacity: 0, y: 5 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: Math.min(index * 0.005, 0.3) }}
-                      className={`transition-all duration-300 border-b border-white/[0.03] hover:bg-white/[0.02] ${
-                        isSelected ? 'bg-purple-500/[0.06] shadow-[inset_0_0_20px_rgba(168,85,247,0.15)] ring-1 ring-purple-500/30' : ''
+                      className={`transition-all duration-300 border-b border-white/[0.03] ${
+                        isSelected
+                          ? 'bg-purple-500/[0.08] shadow-[inset_0_0_20px_rgba(168,85,247,0.18)] ring-1 ring-purple-500/40'
+                          : isAlreadyAdded
+                            ? 'bg-emerald-500/[0.08] hover:bg-emerald-500/[0.14] border-l-2 border-l-emerald-400/70'
+                            : 'hover:bg-white/[0.02]'
                       }`}
                     >
                       {/* Operation Details Column */}
@@ -1261,6 +1303,14 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                             <span className="text-sm font-black text-white arabic-text truncate" title={task.name || task.fullName}>
                               {task.name || task.fullName}
                             </span>
+                            {isAlreadyAdded && (
+                              <span
+                                className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black arabic-text shrink-0 shadow-[0_0_8px_rgba(16,185,129,0.2)]"
+                                title={isMarag3atMode ? 'تمت إضافة هذه المراجعة مسبقاً' : 'تمت إضافة هذا الدرس مسبقاً'}
+                              >
+                                ✓ مضافة
+                              </span>
+                            )}
                           </div>
                           <div 
                             onClick={() => handleCopy(task.fullName, task.id)}

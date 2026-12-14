@@ -31,9 +31,18 @@ export const ReelsAnalytics = ({ isDemo = false }: ReelsAnalyticsProps) => {
       setDbLoading(true);
       try {
         const [resShooting, resVe, resCuts] = await Promise.all([
-          supabase.from('reels_shooting_26').select('*').order('id', { ascending: false }),
-          supabase.from('reels_ve_26').select('*').order('id', { ascending: false }),
-          supabase.from('reels_cuts_26').select('*').order('id', { ascending: false })
+          supabase
+            .from('reels_shooting_26')
+            .select('id, code, date, branch, year, teacher, type, format, filmed, filming_date, by, storage, done, canceled, missing_details, created_at')
+            .order('id', { ascending: false }),
+          supabase
+            .from('reels_ve_26')
+            .select('id, code, date, branch, year, teacher, type, format, filmed, filming_date, editor_col, done, canceled, missing_details, edit_check, created_at, updated_at')
+            .order('id', { ascending: false }),
+          supabase
+            .from('reels_cuts_26')
+            .select('id, code, date, branch, year, type, format, missing_details, problem, done, edit_check, editor, canceled, created_at, updated_at')
+            .order('id', { ascending: false })
         ]);
 
         if (!isMounted) return;
@@ -46,19 +55,13 @@ export const ReelsAnalytics = ({ isDemo = false }: ReelsAnalyticsProps) => {
             branch: i.branch || '',
             year: i.year || '',
             teacher: i.teacher || '',
-            extraName: i.extra_name || '',
-            script: i.script || '',
             type: i.type || '',
             format: i.format || '',
             filmed: i.filmed === true,
             filmingDate: i.filming_date || '',
             by: i.by || '',
             storage: i.storage || '',
-            notes: i.notes || '',
-            driveRaw: i.drive_raw || '',
-            editorCol: i.editor_col || '',
             done: i.done === true,
-            driveFinal: i.drive_final || '',
             canceled: i.canceled === true,
             missingDetails: i.missing_details === true,
             createdAt: i.created_at
@@ -73,19 +76,12 @@ export const ReelsAnalytics = ({ isDemo = false }: ReelsAnalyticsProps) => {
             branch: i.branch || '',
             year: i.year || '',
             teacher: i.teacher || '',
-            extraName: i.extra_name || '',
-            script: i.script || '',
             type: i.type || '',
             format: i.format || '',
             filmed: i.filmed === true,
             filmingDate: i.filming_date || '',
-            by: i.by || '',
-            storage: i.storage || '',
-            notes: i.notes || '',
-            driveRaw: i.drive_raw || '',
             editorCol: i.editor_col || '',
             done: i.done === true,
-            driveFinal: i.drive_final || '',
             canceled: i.canceled === true,
             missingDetails: i.missing_details === true,
             createdAt: i.created_at,
@@ -101,22 +97,16 @@ export const ReelsAnalytics = ({ isDemo = false }: ReelsAnalyticsProps) => {
             date: i.date || '',
             branch: i.branch || '',
             year: i.year || '',
-            typeCol: i.type_col || 'CUT',
-            creator: i.creator || '',
-            dataFiles: i.data_files || '',
-            script: i.script || '',
             type: i.type || '',
             format: i.format || '',
-            creatorNotes: i.creator_notes || '',
-            editorNotes: i.editor_notes || '',
             missingDetails: i.missing_details === true,
             problem: i.problem === true,
             done: i.done === true,
             editCheck: i.edit_check === true,
             editor: i.editor || '',
-            driveFinal: i.drive_final || '',
             canceled: i.canceled === true,
-            createdAt: i.created_at
+            createdAt: i.created_at,
+            updatedAt: i.updated_at
           })));
         }
       } catch (err) {

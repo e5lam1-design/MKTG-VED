@@ -74,9 +74,9 @@ export const AuditTrailView: React.FC<{ profile: any; toast: any }> = ({ profile
     try {
       const { data, error } = await supabase
         .from('user_logs')
-        .select('*')
+        .select('id, user_id, name, email, event_type, timestamp, created_at')
         .order('timestamp', { ascending: false })
-        .limit(300);
+        .limit(400);
 
       if (error) throw error;
       setLogs(data || []);
@@ -99,7 +99,7 @@ export const AuditTrailView: React.FC<{ profile: any; toast: any }> = ({ profile
         { event: 'INSERT', schema: 'public', table: 'user_logs' },
         (payload) => {
           const newRow = payload.new as AuditLog;
-          setLogs(prev => [newRow, ...prev.slice(0, 299)]);
+          setLogs(prev => [newRow, ...prev.slice(0, 399)]);
         }
       )
       .subscribe();

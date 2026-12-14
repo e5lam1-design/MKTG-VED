@@ -163,57 +163,117 @@ const COLOR_CONFIGS: Record<AnnouncementColor, ColorConfig> = {
   }
 };
 
-// ─── Real GIF Duration Detector (cached per URL so each GIF plays ~2 loops) ──
-const gifDurationCache = new Map<string, number>();
+// ─── Unified Single-Fetch Blob URL + GIF Duration Cache (Zero Repeated Egress) ─
+interface CachedMediaAsset {
+  blobUrl: string;
+  durationMs: number | null;
+}
+
+const mediaAssetCache = new Map<string, Promise<CachedMediaAsset>>();
+const mediaAssetResolved = new Map<string, CachedMediaAsset>();
 
 function isGifUrl(url: string): boolean {
   if (!url) return false;
   return /\.gif(?:$|[?#])/i.test(url) || url.startsWith('data:image/gif');
 }
 
-async function getGifDurationMs(url: string): Promise<number> {
-  if (!isGifUrl(url)) return 0;
-  if (gifDurationCache.has(url)) {
-    return gifDurationCache.get(url)!;
+function parseGifDurationFromBuffer(buf: ArrayBuffer): number | null {
+  const bytes = new Uint8Array(buf);
+  // Verify GIF magic header ("GIF")
+  if (bytes.length < 14 || bytes[0] !== 0x47 || bytes[1] !== 0x49 || bytes[2] !== 0x46) {
+    return null;
   }
 
+  let totalMs = 0;
+  for (let i = 6; i < bytes.length - 7; i++) {
+    // Graphic Control Extension: 0x21 0xF9 0x04 <packed> <delay_lo> <delay_hi> <transparent_idx> 0x00
+    if (
+      bytes[i] === 0x21 &&
+      bytes[i + 1] === 0xf9 &&
+      bytes[i + 2] === 0x04 &&
+      bytes[i + 7] === 0x00
+    ) {
+      const delayCs = bytes[i + 4] | (bytes[i + 5] << 8); // 1/100th sec units
+      // Per browser spec, delay <= 1 (<=10ms) defaults to 100ms
+      totalMs += delayCs <= 1 ? 100 : delayCs * 10;
+      i += 7;
+    }
+  }
+
+  return totalMs > 0 ? totalMs : null;
+}
+
+function readCachedGifDuration(url: string): number | null {
+  const resolved = mediaAssetResolved.get(url);
+  if (resolved) return resolved.durationMs;
   try {
-    const res = await fetch(url);
-    if (!res.ok) {
-      gifDurationCache.set(url, 0);
-      return 0;
+    const raw = localStorage.getItem(`gif_dur_v1:${url}`);
+    if (raw) {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n > 0) return n;
     }
-    const buf = await res.arrayBuffer();
-    const bytes = new Uint8Array(buf);
+  } catch {}
+  return null;
+}
 
-    // Verify GIF magic header ("GIF")
-    if (bytes.length < 14 || bytes[0] !== 0x47 || bytes[1] !== 0x49 || bytes[2] !== 0x46) {
-      gifDurationCache.set(url, 0);
-      return 0;
-    }
-
-    let totalMs = 0;
-    for (let i = 6; i < bytes.length - 7; i++) {
-      // Graphic Control Extension: 0x21 0xF9 0x04 <packed> <delay_lo> <delay_hi> <transparent_idx> 0x00
-      if (
-        bytes[i] === 0x21 &&
-        bytes[i + 1] === 0xf9 &&
-        bytes[i + 2] === 0x04 &&
-        bytes[i + 7] === 0x00
-      ) {
-        const delayCs = bytes[i + 4] | (bytes[i + 5] << 8); // 1/100th sec units
-        // Per browser spec, delay <= 1 (<=10ms) defaults to 100ms
-        totalMs += delayCs <= 1 ? 100 : delayCs * 10;
-        i += 7;
-      }
-    }
-
-    gifDurationCache.set(url, totalMs);
-    return totalMs;
-  } catch {
-    gifDurationCache.set(url, 0);
-    return 0;
+/**
+ * Fetches each media URL AT MOST ONCE per browser session, creates ONE in-memory
+ * `blob:` URL, and parses GIF duration from that exact same `blob.arrayBuffer()`.
+ * All subsequent slide loops and Lightbox views read 100% from local RAM (0 CDN egress).
+ * Gracefully falls back to the original URL on CORS/network failure.
+ */
+function loadMediaAssetOnce(url: string): Promise<CachedMediaAsset> {
+  if (!url) return Promise.resolve({ blobUrl: '', durationMs: null });
+  if (url.startsWith('blob:') || url.startsWith('data:')) {
+    const asset: CachedMediaAsset = { blobUrl: url, durationMs: null };
+    mediaAssetResolved.set(url, asset);
+    return Promise.resolve(asset);
   }
+
+  const already = mediaAssetResolved.get(url);
+  if (already) return Promise.resolve(already);
+
+  const inFlight = mediaAssetCache.get(url);
+  if (inFlight) return inFlight;
+
+  const promise = (async (): Promise<CachedMediaAsset> => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        const fallback: CachedMediaAsset = { blobUrl: url, durationMs: null };
+        mediaAssetResolved.set(url, fallback);
+        return fallback;
+      }
+
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      let durationMs: number | null = null;
+
+      if (isGifUrl(url) || blob.type === 'image/gif') {
+        try {
+          const buf = await blob.arrayBuffer();
+          durationMs = parseGifDurationFromBuffer(buf);
+          if (durationMs && durationMs > 0) {
+            try {
+              localStorage.setItem(`gif_dur_v1:${url}`, String(durationMs));
+            } catch {}
+          }
+        } catch {}
+      }
+
+      const asset: CachedMediaAsset = { blobUrl, durationMs };
+      mediaAssetResolved.set(url, asset);
+      return asset;
+    } catch {
+      // External non-CORS URL or transient network error -> gracefully fall back to direct URL
+      const fallback: CachedMediaAsset = { blobUrl: url, durationMs: null };
+      mediaAssetResolved.set(url, fallback);
+      return fallback;
+    }
+  })();
+
+  mediaAssetCache.set(url, promise);
+  return promise;
 }
 
 function computeSlideDurationMs(
@@ -261,18 +321,32 @@ const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [isTabHidden, setIsTabHidden] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.hidden : false
+  );
+
+  // Pause timers cleanly whenever the browser tab is hidden
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleVisibility = () => setIsTabHidden(document.hidden);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
 
   const count = media.length;
   const safeIndex = count > 0 ? currentIndex % count : 0;
   const activeUrl = count > 0 ? media[safeIndex].url : '';
-  const effectivePaused = isPaused || isLightboxOpen;
+  const effectivePaused = isPaused || isLightboxOpen || isTabHidden;
+
+  // Resolved blob URL for the active slide (loaded once per session into local RAM)
+  const [activeResolvedSrc, setActiveResolvedSrc] = useState<string>(
+    () => (activeUrl ? mediaAssetResolved.get(activeUrl)?.blobUrl || '' : '')
+  );
 
   const [slideDurationMs, setSlideDurationMs] = useState<number>(() => {
     if (!activeUrl) return 5000;
-    const cached = isGifUrl(activeUrl) && gifDurationCache.has(activeUrl)
-      ? gifDurationCache.get(activeUrl)!
-      : null;
-    return computeSlideDurationMs(activeUrl, cached, slideIntervalSec, gifLoopsPerSlide);
+    const cachedDur = isGifUrl(activeUrl) ? readCachedGifDuration(activeUrl) : null;
+    return computeSlideDurationMs(activeUrl, cachedDur, slideIntervalSec, gifLoopsPerSlide);
   });
 
   // Reset index when media list shrinks
@@ -282,45 +356,49 @@ const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
     }
   }, [count, currentIndex]);
 
-  // Resolve real GIF duration (cached) whenever the active slide URL or loop count changes
+  // Unified single-fetch: loads active slide into RAM blob URL + parses GIF duration from same bytes
   useEffect(() => {
-    if (count < 2 || !activeUrl) return;
+    if (!activeUrl) return;
     let cancelled = false;
 
-    if (!isGifUrl(activeUrl)) {
-      setSlideDurationMs(computeSlideDurationMs(activeUrl, null, slideIntervalSec, gifLoopsPerSlide));
-      return;
-    }
-
-    if (gifDurationCache.has(activeUrl)) {
+    const already = mediaAssetResolved.get(activeUrl);
+    if (already) {
+      setActiveResolvedSrc(already.blobUrl);
       setSlideDurationMs(
-        computeSlideDurationMs(activeUrl, gifDurationCache.get(activeUrl)!, slideIntervalSec, gifLoopsPerSlide)
+        computeSlideDurationMs(activeUrl, already.durationMs, slideIntervalSec, gifLoopsPerSlide)
       );
       return;
     }
 
-    // Immediate fallback while fetching/parsing GIF header
-    setSlideDurationMs(computeSlideDurationMs(activeUrl, null, slideIntervalSec, gifLoopsPerSlide));
+    // Immediate duration estimate (from localStorage if known, else fallback) while fetching once
+    const knownDur = isGifUrl(activeUrl) ? readCachedGifDuration(activeUrl) : null;
+    setActiveResolvedSrc('');
+    setSlideDurationMs(
+      computeSlideDurationMs(activeUrl, knownDur, slideIntervalSec, gifLoopsPerSlide)
+    );
 
-    getGifDurationMs(activeUrl).then((parsedMs) => {
+    loadMediaAssetOnce(activeUrl).then((asset) => {
       if (!cancelled) {
-        setSlideDurationMs(computeSlideDurationMs(activeUrl, parsedMs, slideIntervalSec, gifLoopsPerSlide));
+        setActiveResolvedSrc(asset.blobUrl);
+        setSlideDurationMs(
+          computeSlideDurationMs(activeUrl, asset.durationMs, slideIntervalSec, gifLoopsPerSlide)
+        );
       }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [count, activeUrl, slideIntervalSec, gifLoopsPerSlide]);
+  }, [activeUrl, slideIntervalSec, gifLoopsPerSlide]);
 
-  // Per-slide setTimeout auto-advance (pauses on hover or when Lightbox is open)
+  // Per-slide setTimeout auto-advance (pauses on hover, Lightbox open, hidden tab, or while initial asset loads)
   useEffect(() => {
-    if (count < 2 || effectivePaused) return;
+    if (count < 2 || effectivePaused || !activeResolvedSrc) return;
     const timer = window.setTimeout(() => {
       setCurrentIndex(prev => (prev + 1) % count);
     }, slideDurationMs);
     return () => window.clearTimeout(timer);
-  }, [count, safeIndex, activeUrl, slideDurationMs, effectivePaused]);
+  }, [count, safeIndex, activeUrl, activeResolvedSrc, slideDurationMs, effectivePaused]);
 
   if (count === 0) return null;
 
@@ -458,16 +536,21 @@ const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
             className="relative group rounded-xl overflow-hidden border border-white/10 bg-black/50 shadow-xl cursor-pointer"
           >
             <div className="h-[240px] md:h-[280px] lg:h-[310px] w-full flex items-center justify-center bg-black/50 overflow-hidden">
-              {count === 1 ? (
+              {!activeResolvedSrc ? (
+                <div className="flex items-center justify-center gap-2 text-xs text-white/50">
+                  <Loader2 size={18} className="animate-spin text-purple-400" />
+                  <span>جاري التحميل...</span>
+                </div>
+              ) : count === 1 ? (
                 <img
-                  src={currentItem.url}
+                  src={activeResolvedSrc}
                   alt={currentCaption || 'مرفق الإعلان'}
                   className="h-[240px] md:h-[280px] lg:h-[310px] w-full object-contain hover:scale-[1.01] transition-transform"
                 />
               ) : (
                 <AnimatePresence mode="wait">
                   <motion.div
-                    key={`hslide-${safeIndex}-${currentItem.url}`}
+                    key={`hslide-${safeIndex}-${activeResolvedSrc}`}
                     initial={{ opacity: 0, x: 18 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -18 }}
@@ -475,7 +558,7 @@ const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
                     className="w-full h-full flex items-center justify-center"
                   >
                     <img
-                      src={currentItem.url}
+                      src={activeResolvedSrc}
                       alt={currentCaption || `شريحة ${safeIndex + 1}`}
                       className="h-[240px] md:h-[280px] lg:h-[310px] w-full object-contain"
                     />
@@ -500,7 +583,7 @@ const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
             {/* Thin synced progress bar along bottom edge */}
             {count >= 2 && (
               <div className="h-[2.5px] w-full bg-white/10 overflow-hidden">
-                {!effectivePaused && (
+                {!effectivePaused && activeResolvedSrc && (
                   <motion.div
                     key={`hprog-${safeIndex}-${slideDurationMs}`}
                     initial={{ scaleX: 0 }}
@@ -537,13 +620,20 @@ const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
             <span className="whitespace-pre-wrap select-text">{currentCaption}</span>
           </div>
         )}
-        <div className="relative bg-black/40 flex items-center justify-center">
-          <img
-            src={currentItem.url}
-            alt={currentCaption || 'مرفق الإعلان'}
-            onClick={() => onOpenLightbox(media, 0)}
-            className={`w-full ${maxHeightClass} object-contain bg-black/40 cursor-pointer hover:scale-[1.01] hover:brightness-105 transition-all block mx-auto`}
-          />
+        <div className="relative bg-black/40 flex items-center justify-center min-h-[140px]">
+          {!activeResolvedSrc ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-xs text-white/50">
+              <Loader2 size={18} className="animate-spin text-purple-400" />
+              <span>جاري التحميل...</span>
+            </div>
+          ) : (
+            <img
+              src={activeResolvedSrc}
+              alt={currentCaption || 'مرفق الإعلان'}
+              onClick={() => onOpenLightbox(media, 0)}
+              className={`w-full ${maxHeightClass} object-contain bg-black/40 cursor-pointer hover:scale-[1.01] hover:brightness-105 transition-all block mx-auto`}
+            />
+          )}
           <button
             type="button"
             onClick={() => onOpenLightbox(media, 0)}
@@ -637,22 +727,29 @@ const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
           <Maximize2 size={14} />
         </button>
 
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={`${safeIndex}-${currentItem.url}`}
-            initial={{ opacity: 0, x: 24, scale: 0.985 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: -24, scale: 0.985 }}
-            transition={{ duration: 0.32, ease: 'easeInOut' }}
-            className="w-full flex items-center justify-center"
-          >
-            <img
-              src={currentItem.url}
-              alt={currentCaption || `شريحة ${safeIndex + 1}`}
-              className={`w-full ${maxHeightClass} object-contain bg-black/40 mx-auto block`}
-            />
-          </motion.div>
-        </AnimatePresence>
+        {!activeResolvedSrc ? (
+          <div className="flex items-center justify-center gap-2 py-12 text-xs text-white/50">
+            <Loader2 size={18} className="animate-spin text-purple-400" />
+            <span>جاري التحميل...</span>
+          </div>
+        ) : (
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={`${safeIndex}-${activeResolvedSrc}`}
+              initial={{ opacity: 0, x: 24, scale: 0.985 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -24, scale: 0.985 }}
+              transition={{ duration: 0.32, ease: 'easeInOut' }}
+              className="w-full flex items-center justify-center"
+            >
+              <img
+                src={activeResolvedSrc}
+                alt={currentCaption || `شريحة ${safeIndex + 1}`}
+                className={`w-full ${maxHeightClass} object-contain bg-black/40 mx-auto block`}
+              />
+            </motion.div>
+          </AnimatePresence>
+        )}
 
         {/* Prev / Next Controls */}
         <button
@@ -675,7 +772,7 @@ const AnnouncementMediaCarousel: React.FC<MediaCarouselProps> = ({
 
       {/* Subtle Per-Slide Progress Bar */}
       <div className="h-[2.5px] w-full bg-white/10 overflow-hidden">
-        {!effectivePaused && (
+        {!effectivePaused && activeResolvedSrc && (
           <motion.div
             key={`prog-${safeIndex}-${slideDurationMs}`}
             initial={{ scaleX: 0 }}
@@ -764,6 +861,21 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
     media: AnnouncementMediaItem[];
     index: number;
   } | null>(null);
+  const [, setLightboxAssetTick] = useState<number>(0);
+
+  // Ensure Lightbox slides also use the unified single-fetch Blob URL cache (0 repeated egress)
+  useEffect(() => {
+    if (!lightboxState || lightboxState.media.length === 0) return;
+    const activeItem = lightboxState.media[lightboxState.index] || lightboxState.media[0];
+    if (!activeItem?.url || mediaAssetResolved.has(activeItem.url)) return;
+    let cancelled = false;
+    loadMediaAssetOnce(activeItem.url).then(() => {
+      if (!cancelled) setLightboxAssetTick(t => t + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [lightboxState]);
 
   // Add / Edit Modal state
   const [isEditing, setIsEditing] = useState<boolean>(false);
@@ -2045,7 +2157,7 @@ export const GlobalAnnouncementBar: React.FC<GlobalAnnouncementBarProps> = ({
             )}
 
             <img
-              src={item.url}
+              src={mediaAssetResolved.get(item.url)?.blobUrl || item.url}
               alt={item.caption || 'صورة مكبرة'}
               className="max-h-[76vh] max-w-[90vw] rounded-2xl border border-white/20 shadow-2xl object-contain bg-black/40"
             />

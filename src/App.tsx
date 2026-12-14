@@ -388,7 +388,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   // Background polling every 45 seconds to fetch changes silently (skip OP 25/26 to load only once)
   useEffect(() => {
     const interval = setInterval(() => {
-      if (document.visibilityState === 'visible' && !loading) {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (!loading) {
         if (sheetGidToFetch !== '1476192399' && activeGid !== '1476192399') {
           refresh(true); // gentle 5-minute safety sync
         }
@@ -794,20 +795,31 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     return [];
   });
   const [isTagmeDbLoading, setIsTagmeDbLoading] = useState(false);
-  const lastTagmeUpdatedAtRef = useRef<string | null>(null);
+  const lastTagmeUpdatedAtRef = useRef<string | null>((() => {
+    try {
+      const cached = localStorage.getItem(metaKey('tagme_db_cache_v1'));
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.reduce((max: string, r: any) => (r?.updatedAt && r.updatedAt > max ? r.updatedAt : max), '');
+        }
+      }
+    } catch {}
+    return null;
+  })());
 
   const fetchTagmeDb = async (isSilent = false) => {
     if (!isSilent) setIsTagmeDbLoading(true);
     try {
-      // Smart Delta: If silent poll, check latest updated_at to avoid re-downloading entire table if unchanged
-      if (isSilent && lastTagmeUpdatedAtRef.current) {
-        const { data: checkData } = await supabase
+      // Smart Delta: If silent poll and we have cached rows, check latest updated_at + exact count (1-row lightweight query)
+      if (isSilent && lastTagmeUpdatedAtRef.current && tagmeDbRows.length > 0) {
+        const { data: checkData, count } = await supabase
           .from(activeTagmeTable)
-          .select('updated_at')
+          .select('updated_at', { count: 'exact' })
           .order('updated_at', { ascending: false })
           .limit(1);
         const latest = checkData?.[0]?.updated_at;
-        if (latest && latest === lastTagmeUpdatedAtRef.current) {
+        if (latest && latest === lastTagmeUpdatedAtRef.current && (count === null || count === tagmeDbRows.length)) {
           return;
         }
       }
@@ -908,9 +920,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       fetchTagmeDb(tagmeDbRows.length > 0);
       // Realtime handles instant updates; only gentle 30-min fallback sync to protect Supabase Egress
       const intervalId = setInterval(() => {
-        if (document.visibilityState === 'visible') {
-          fetchTagmeDb(true);
-        }
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+        fetchTagmeDb(true);
       }, 30 * 60 * 1000);
       return () => clearInterval(intervalId);
     }
@@ -1287,7 +1298,24 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       return {};
     }
   });
-  const lastStageUpdatedAtRef = useRef<Record<string, string>>({});
+  const lastStageUpdatedAtRef = useRef<Record<string, string>>((() => {
+    const map: Record<string, string> = {};
+    try {
+      const cached = localStorage.getItem(metaKey('stage_db_cache_v1'));
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object') {
+          Object.entries(parsed).forEach(([gid, rows]) => {
+            if (Array.isArray(rows) && rows.length > 0) {
+              const maxUp = rows.reduce((max: string, r: any) => (r?.updatedAt && r.updatedAt > max ? r.updatedAt : max), '');
+              if (maxUp) map[gid] = maxUp;
+            }
+          });
+        }
+      }
+    } catch {}
+    return map;
+  })());
 
   // ─── Today's Studio Calendar Scheduled Scripts Count (Updates automatically every day) ──
   const [todayCalendarScriptsCount, setTodayCalendarScriptsCount] = useState<number>(() => {
@@ -1369,9 +1397,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       .subscribe();
 
     const rolloverTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        fetchTodayCalendar();
-      }
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      fetchTodayCalendar();
     }, 30 * 60 * 1000); // 30-minute rollover check
 
     return () => {
@@ -1628,15 +1655,16 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     if (!tbl) return;
     if (!isSilent) setIsStageDbLoading(true);
     try {
-      // Smart Delta: If silent poll and we already have rows cached for this GID, check latest updated_at
-      if (isSilent && lastStageUpdatedAtRef.current[gid] && (stageDbByGid[gid] || []).length > 0) {
-        const { data: check } = await supabase
+      // Smart Delta: If silent poll and we already have rows cached for this GID, check latest updated_at + exact count (1-row lightweight query)
+      const cachedStageRows = stageDbByGid[gid] || [];
+      if (isSilent && lastStageUpdatedAtRef.current[gid] && cachedStageRows.length > 0) {
+        const { data: check, count } = await supabase
           .from(tbl)
-          .select('updated_at')
+          .select('updated_at', { count: 'exact' })
           .order('updated_at', { ascending: false })
           .limit(1);
         const latest = check?.[0]?.updated_at;
-        if (latest && latest === lastStageUpdatedAtRef.current[gid]) {
+        if (latest && latest === lastStageUpdatedAtRef.current[gid] && (count === null || count === cachedStageRows.length)) {
           return;
         }
       }
@@ -2067,6 +2095,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     if (isDemo) return;
     const THIRTY_MINS = 30 * 60 * 1000;
     const op27Interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       fetch('/api/sync-op27', { method: 'POST' }).catch(() => {});
     }, THIRTY_MINS);
 
@@ -2079,9 +2108,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       fetchStageDb(activeGid, hasCached);
       // Realtime handles instant updates; gentle 30-min fallback sync to protect Supabase Egress
       const intervalId = setInterval(() => {
-        if (document.visibilityState === 'visible') {
-          fetchStageDb(activeGid, true);
-        }
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+        fetchStageDb(activeGid, true);
       }, 30 * 60 * 1000);
       return () => clearInterval(intervalId);
     }
@@ -2411,15 +2439,16 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     if (!tbl) return;
     if (!isSilent) setIsReelsDbLoading(true);
     try {
-      // Smart Delta: If silent poll, check latest updated_at to avoid re-downloading entire table if unchanged
-      if (isSilent && lastReelsUpdatedAtRef.current[gid]) {
-        const { data: check } = await supabase
+      // Smart Delta: If silent poll and we have cached rows, check latest updated_at + exact count (1-row lightweight query)
+      const cachedReelsRows = reelsDbByGid[gid] || [];
+      if (isSilent && lastReelsUpdatedAtRef.current[gid] && cachedReelsRows.length > 0) {
+        const { data: check, count } = await supabase
           .from(tbl)
-          .select('updated_at')
+          .select('updated_at', { count: 'exact' })
           .order('updated_at', { ascending: false })
           .limit(1);
         const latest = check?.[0]?.updated_at;
-        if (latest && latest === lastReelsUpdatedAtRef.current[gid]) {
+        if (latest && latest === lastReelsUpdatedAtRef.current[gid] && (count === null || count === cachedReelsRows.length)) {
           return;
         }
       }
@@ -2525,9 +2554,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       fetchReelsDb(activeGid, hasCached);
       // Realtime handles instant updates; gentle 30-min fallback sync to protect Supabase Egress
       const intervalId = setInterval(() => {
-        if (document.visibilityState === 'visible') {
-          fetchReelsDb(activeGid, true);
-        }
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+        fetchReelsDb(activeGid, true);
       }, 30 * 60 * 1000);
       return () => clearInterval(intervalId);
     }

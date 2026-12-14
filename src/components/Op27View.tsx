@@ -1372,39 +1372,44 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                           <button
                             onClick={() => {
                               if (onExecuteSingleTransfer) {
-                                onExecuteSingleTransfer(task, !isTransferred);
+                                onExecuteSingleTransfer(task, isMarag3atMode ? true : !isTransferred);
                               } else {
                                 handleSingleTransfer(task);
                               }
                             }}
                             className={`w-11 h-11 rounded-2xl border flex items-center justify-center mx-auto transition-all hover:scale-110 active:scale-95 cursor-pointer shadow-md group/yt ${
-                              isTransferred
+                              (isMarag3atMode ? isAlreadyAdded : isTransferred)
                                 ? 'bg-purple-600/30 border-purple-400 text-purple-300 shadow-[0_0_20px_rgba(168,85,247,0.5)] ring-2 ring-purple-400/60'
                                 : 'bg-white/5 border-white/10 hover:bg-purple-600/20 hover:border-purple-500/40 text-muted hover:text-purple-300'
                             }`}
-                            title={isTransferred ? "تم وضعه فى شيت المرحلة بنجاح (اضغط للإلغاء والحذف من الشيت)" : "تحويل ونشر الدرس لشيت المرحلة"}
+                            title={
+                              isMarag3atMode
+                                ? isAlreadyAdded
+                                  ? 'تمت إضافتها مسبقاً — اضغط لإضافة نسخة جديدة في شيت المرحلة والمراجعات'
+                                  : 'تحويل ونشر الدرس لشيت المرحلة والمراجعات'
+                                : isTransferred
+                                  ? 'تم وضعه فى شيت المرحلة بنجاح (اضغط للإلغاء والحذف من الشيت)'
+                                  : 'تحويل ونشر الدرس لشيت المرحلة'
+                            }
                           >
-                            <MonitorPlay size={20} className={isTransferred ? "text-purple-300 animate-pulse" : "group-hover/yt:text-purple-400 transition-transform"} />
+                            <MonitorPlay size={20} className={(isMarag3atMode ? isAlreadyAdded : isTransferred) ? "text-purple-300 animate-pulse" : "group-hover/yt:text-purple-400 transition-transform"} />
                           </button>
-                          {isMarag3atMode && isTransferred && onSendToMarag3at && (() => {
-                            const isInMarag3at = Boolean(
-                              marag3atKeys?.has('tgm-yt-op27-' + task.id) ||
-                              marag3atKeys?.has('yt-op27-' + task.id)
-                            );
-                            return (
-                              <button
-                                onClick={() => onSendToMarag3at(task, !isInMarag3at)}
-                                className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold arabic-text border transition-all cursor-pointer whitespace-nowrap hover:scale-105 active:scale-95 ${
-                                  isInMarag3at
-                                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.25)]'
-                                    : 'bg-amber-500/15 border-amber-400/40 text-amber-300 hover:bg-amber-500/25 hover:border-amber-400/70'
-                                }`}
-                                title={isInMarag3at ? 'تمت الإضافة لشيت المراجعات (اضغط للإزالة)' : 'إضافة هذا الدرس أيضاً إلى شيت المراجعات'}
-                              >
-                                {isInMarag3at ? '✓ في المراجعات' : '+ إضافة للمراجعات'}
-                              </button>
-                            );
-                          })()}
+                          {isMarag3atMode && isAlreadyAdded && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onExecuteSingleTransfer) {
+                                  onExecuteSingleTransfer(task, true);
+                                } else {
+                                  handleSingleTransfer(task);
+                                }
+                              }}
+                              className="px-2 py-0.5 rounded-lg text-[10px] font-black arabic-text border bg-emerald-500/15 border-emerald-400/45 text-emerald-300 hover:bg-emerald-500/25 hover:border-emerald-300/70 transition-all cursor-pointer whitespace-nowrap hover:scale-105 active:scale-95 shadow-[0_0_8px_rgba(16,185,129,0.2)]"
+                              title="اضغط لإضافة نسخة جديدة من هذه المراجعة في شيت السنة والمراجعات"
+                            >
+                              + نسخة تانية
+                            </button>
+                          )}
                         </div>
                       </td>
 

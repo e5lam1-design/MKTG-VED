@@ -1384,39 +1384,81 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   const stageTable = activeStageTableMap[activeGid];
   const isStageTab = !!stageTable;
 
-  // ─── OP 26/27 Filmed RE Lessons Counter (for 5th KPI card in /marag3at header) ─────
+  // ─── OP 26/27 Filmed RE Lessons Counter + Per-Stage Inventory (for /marag3at header) ─────
   const computeOp27ReStats = useCallback((list: any[]) => {
-    if (!Array.isArray(list)) return { filmed: 0, total: 0, pct: 0 };
+    const stageDefs = [
+      { short: 'J4', label: 'Junior 4', gid: '497207661' },
+      { short: 'J5', label: 'Junior 5', gid: '96752860' },
+      { short: 'J6', label: 'Junior 6', gid: '346788121' },
+      { short: 'M1', label: 'Middle 1', gid: '458352282' },
+      { short: 'M2', label: 'Middle 2', gid: '2113852114' },
+      { short: 'M3', label: 'Middle 3', gid: '2089699920' },
+      { short: 'S1', label: 'Senior 1', gid: '1640460225' },
+      { short: 'S2', label: 'Senior 2', gid: '595027661' },
+      { short: 'S3', label: 'Senior 3', gid: '286303232' },
+    ];
+    const buckets: Record<string, { filmed: number; total: number }> = {};
+    stageDefs.forEach(s => { buckets[s.short] = { filmed: 0, total: 0 }; });
+
     let total = 0;
     let filmed = 0;
-    for (const t of list) {
-      const rawName = String(t?.filingName || t?.fullName || t?.name || '').trim().toUpperCase();
-      if (!rawName.startsWith('RE')) continue;
-      total++;
-      if (t?.bunnyVideoId && t?.bunnyLibraryId) filmed++;
+    if (Array.isArray(list)) {
+      for (const t of list) {
+        const rawName = String(t?.filingName || t?.fullName || t?.name || '').trim().toUpperCase();
+        if (!rawName.startsWith('RE')) continue;
+        total++;
+        const isFilmed = Boolean(t?.bunnyVideoId && t?.bunnyLibraryId);
+        if (isFilmed) filmed++;
+
+        let stageShort = '';
+        for (const cand of [t?.filingName, t?.fullName, t?.name]) {
+          const m = String(cand || '').trim().match(/^RE[\s\-_]+(J4|J5|J6|M1|M2|M3|S1|S2|S3)(?:[\s\-_]|$)/i);
+          if (m) { stageShort = m[1].toUpperCase(); break; }
+        }
+        if (!stageShort) {
+          stageShort = getTargetStage26(t).year.toUpperCase();
+        }
+        if (buckets[stageShort]) {
+          buckets[stageShort].total++;
+          if (isFilmed) buckets[stageShort].filmed++;
+        }
+      }
     }
-    return { filmed, total, pct: total > 0 ? Math.round((filmed / total) * 100) : 0 };
+
+    const byStage = stageDefs.map(s => {
+      const b = buckets[s.short];
+      return {
+        ...s,
+        filmed: b.filmed,
+        total: b.total,
+        pct: b.total > 0 ? Math.round((b.filmed / b.total) * 100) : 0,
+      };
+    });
+
+    return {
+      filmed,
+      total,
+      pct: total > 0 ? Math.round((filmed / total) * 100) : 0,
+      byStage,
+    };
   }, []);
 
-  const [op27ReFilmedStats, setOp27ReFilmedStats] = useState<{ filmed: number; total: number; pct: number }>(() => {
+  const [op27ReFilmedStats, setOp27ReFilmedStats] = useState<{
+    filmed: number;
+    total: number;
+    pct: number;
+    byStage: { short: string; label: string; gid: string; filmed: number; total: number; pct: number }[];
+  }>(() => {
     try {
       const saved = localStorage.getItem('op27_tasks_live');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          let total = 0;
-          let filmed = 0;
-          for (const t of parsed) {
-            const rawName = String(t?.filingName || t?.fullName || t?.name || '').trim().toUpperCase();
-            if (!rawName.startsWith('RE')) continue;
-            total++;
-            if (t?.bunnyVideoId && t?.bunnyLibraryId) filmed++;
-          }
-          return { filmed, total, pct: total > 0 ? Math.round((filmed / total) * 100) : 0 };
+          return computeOp27ReStats(parsed);
         }
       }
     } catch {}
-    return { filmed: 0, total: 0, pct: 0 };
+    return computeOp27ReStats([]);
   });
 
   useEffect(() => {
@@ -7110,14 +7152,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     const rawKey = stageItem.uniqueKey || stageItem.id;
     if (!rawKey) return;
     const tgmKey = 'tgm-' + rawKey;
-    const normName = String(stageItem.name || '').trim();
-    const normFiling = String(stageItem.filingName || '---').trim();
-
-    // Duplicate guard: skip if same uniqueKey or exact same name + filingName already exists in marag3at_26
-    const alreadyExists = (tagmeDbRows || []).some((r: any) =>
-      r.uniqueKey === tgmKey ||
-      (normName && String(r.name || '').trim() === normName && String(r.filingName || '---').trim() === normFiling)
-    );
+    // Duplicate guard: in Marag3at mode allow multiple copies/re-merges — only guard against identical uniqueKey
+    const alreadyExists = (tagmeDbRows || []).some((r: any) => r.uniqueKey === tgmKey);
     if (alreadyExists) return;
 
     const nowIso = new Date().toISOString();
@@ -9432,10 +9468,15 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                               }`}
                               title={`${st.label}: ${st.done}/${st.total} (${st.pct}%)`}
                             >
-                              <div className="flex items-center justify-between text-[10px] font-black font-mono leading-none mb-1.5">
+                              <div className="flex items-center justify-between gap-1 text-[10px] font-black font-mono leading-none mb-1.5 whitespace-nowrap">
                                 <span className={isAct ? 'text-indigo-200' : 'text-white'}>{st.short}</span>
-                                <span className={isFull ? 'text-emerald-400' : st.total > 0 ? 'text-cyan-300' : 'text-slate-500'}>
-                                  {st.pct}%
+                                <span className="inline-flex items-center gap-1" dir="ltr">
+                                  <span className={isFull ? 'text-emerald-300' : st.total > 0 ? 'text-white' : 'text-slate-500'}>
+                                    {st.done}/{st.total}
+                                  </span>
+                                  <span className={`text-[9px] font-bold ${isFull ? 'text-emerald-400/90' : st.total > 0 ? 'text-cyan-300/80' : 'text-slate-500/80'}`}>
+                                    ({st.pct}%)
+                                  </span>
                                 </span>
                               </div>
                               <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
@@ -9444,6 +9485,58 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                                     isFull
                                       ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]'
                                       : 'bg-gradient-to-l from-cyan-400 to-indigo-400'
+                                  }`}
+                                  style={{ width: `${Math.min(100, st.pct)}%` }}
+                                />
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Row 3: Parallel 9-Stages OP 26/27 Filmed (RE) Inventory Strip */}
+                  {op27ReFilmedStats.byStage.length > 0 && (
+                    <div className="pt-2 border-t border-white/[0.05] flex flex-col sm:flex-row sm:items-center gap-2">
+                      <span className="text-[10px] font-black text-cyan-300/90 arabic-text shrink-0 pl-1">
+                        🎬 المتصوّر (OP):
+                      </span>
+                      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5 flex-1">
+                        {op27ReFilmedStats.byStage.map((st) => {
+                          const isFull = st.total > 0 && st.pct === 100;
+                          return (
+                            <button
+                              key={`op27-${st.gid}`}
+                              type="button"
+                              onClick={() => {
+                                setActiveGid('op27');
+                                setActiveLabel('OP 26/27');
+                              }}
+                              className={`px-2 py-1.5 rounded-xl border transition-all cursor-pointer group ${
+                                isFull
+                                  ? 'bg-emerald-500/15 border-emerald-400/45 shadow-[0_0_10px_rgba(16,185,129,0.16)] hover:bg-emerald-500/25'
+                                  : 'bg-cyan-500/[0.03] border-cyan-500/[0.14] hover:bg-cyan-500/[0.09] hover:border-cyan-400/35'
+                              }`}
+                              title={`${st.label} — تم تصويره في OP 26/27: ${st.filmed}/${st.total} (${st.pct}%) — اضغط لفتح OP 26/27`}
+                            >
+                              <div className="flex items-center justify-between gap-1 text-[10px] font-black font-mono leading-none mb-1.5 whitespace-nowrap">
+                                <span className={isFull ? 'text-emerald-200' : 'text-cyan-100'}>{st.short}</span>
+                                <span className="inline-flex items-center gap-1" dir="ltr">
+                                  <span className={isFull ? 'text-emerald-300' : st.filmed > 0 ? 'text-white' : 'text-slate-500'}>
+                                    {st.filmed}/{st.total}
+                                  </span>
+                                  <span className={`text-[9px] font-bold ${isFull ? 'text-emerald-400/90' : st.total > 0 ? 'text-cyan-300/85' : 'text-slate-500/80'}`}>
+                                    ({st.pct}%)
+                                  </span>
+                                </span>
+                              </div>
+                              <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-500 ${
+                                    isFull
+                                      ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]'
+                                      : 'bg-gradient-to-l from-cyan-400 to-teal-400 shadow-[0_0_6px_rgba(34,211,238,0.45)]'
                                   }`}
                                   style={{ width: `${Math.min(100, st.pct)}%` }}
                                 />
@@ -11493,7 +11586,11 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               }}
               onExecuteSingleTransfer={async (taskItem: any, isAdd: boolean) => {
                 const targetStage = getTargetStage26(taskItem);
-                const uniqueKey = 'yt-op27-' + taskItem.id;
+                // In Marag3at mode, ALWAYS add a new copy with a fresh uniqueKey (never delete previous copies)
+                const effectiveIsAdd = isMarag3atMode ? true : isAdd;
+                const uniqueKey = isMarag3atMode
+                  ? `yt-op27-${taskItem.id}-${Date.now()}`
+                  : ('yt-op27-' + taskItem.id);
                 const targetTable = activeStageTableMap[targetStage.gid];
 
                 // Cross-mode redirect: RE lesson single-transferred in OP 26/27 while OUTSIDE /marag3at -> route to Marag3at instead
@@ -11558,7 +11655,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                   return;
                 }
 
-                if (isAdd) {
+                if (effectiveIsAdd) {
                   // Get duration from cache if available
                   let itemDuration = '';
                   try {

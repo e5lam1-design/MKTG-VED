@@ -809,6 +809,7 @@ export const StageRow = ({
   isMarag3atStatusPilot = false,
   onToggleStageDone,
   onToggleStageMissing,
+  hideWeekCol = false,
 }: any) => {
   const { profile } = useAuth();
   const rowKey = item.uniqueKey || generateKey(item);
@@ -920,29 +921,31 @@ export const StageRow = ({
               : ''
       }`}
     >
-      <td className="px-4 py-5 text-center">
-        <select
-          value={weekVal}
-          onChange={(e) => {
-            const newVal = e.target.value;
-            setWeekVal(newVal);
-            if (onUpdateWeek && newVal !== item.week) {
-              onUpdateWeek(rowKey, newVal);
-            }
-          }}
-          disabled={!(profile?.role && PERMISSIONS.canEditEditors(profile.role))}
-          className={`px-3 py-1.5 rounded-xl border text-xs font-bold arabic-text text-center outline-none focus:ring-2 focus:ring-primary/50 transition-all max-w-[140px] cursor-pointer ${getWeekColor(weekVal)} ${profile?.role && PERMISSIONS.canEditEditors(profile.role) ? 'hover:bg-white/10' : 'cursor-not-allowed opacity-70'}`}
-        >
-          <option value="" className="bg-[#0b1019] text-muted">اختر الأسبوع...</option>
-          {Array.from({ length: 12 }, (_, i) => `أسبوع ${i + 1}`).map((w) => (
-            <option key={w} value={w} className="bg-[#0b1019] text-white font-bold">{w}</option>
-          ))}
-          <option value="مراجعة شهر أول" className="bg-[#0b1019] text-amber-400 font-bold">مراجعة شهر أول</option>
-          <option value="مراجعة شهر تاني" className="bg-[#0b1019] text-amber-400 font-bold">مراجعة شهر تاني</option>
-          <option value="مراجعة شهر تالت" className="bg-[#0b1019] text-amber-400 font-bold">مراجعة شهر تالت</option>
-          <option value="مراجعات نهائية" className="bg-[#0b1019] text-purple-400 font-bold">مراجعات نهائية</option>
-        </select>
-      </td>
+      {!hideWeekCol && (
+        <td className="px-4 py-5 text-center">
+          <select
+            value={weekVal}
+            onChange={(e) => {
+              const newVal = e.target.value;
+              setWeekVal(newVal);
+              if (onUpdateWeek && newVal !== item.week) {
+                onUpdateWeek(rowKey, newVal);
+              }
+            }}
+            disabled={!(profile?.role && PERMISSIONS.canEditEditors(profile.role))}
+            className={`px-3 py-1.5 rounded-xl border text-xs font-bold arabic-text text-center outline-none focus:ring-2 focus:ring-primary/50 transition-all max-w-[140px] cursor-pointer ${getWeekColor(weekVal)} ${profile?.role && PERMISSIONS.canEditEditors(profile.role) ? 'hover:bg-white/10' : 'cursor-not-allowed opacity-70'}`}
+          >
+            <option value="" className="bg-[#0b1019] text-muted">اختر الأسبوع...</option>
+            {Array.from({ length: 12 }, (_, i) => `أسبوع ${i + 1}`).map((w) => (
+              <option key={w} value={w} className="bg-[#0b1019] text-white font-bold">{w}</option>
+            ))}
+            <option value="مراجعة شهر أول" className="bg-[#0b1019] text-amber-400 font-bold">مراجعة شهر أول</option>
+            <option value="مراجعة شهر تاني" className="bg-[#0b1019] text-amber-400 font-bold">مراجعة شهر تاني</option>
+            <option value="مراجعة شهر تالت" className="bg-[#0b1019] text-amber-400 font-bold">مراجعة شهر تالت</option>
+            <option value="مراجعات نهائية" className="bg-[#0b1019] text-purple-400 font-bold">مراجعات نهائية</option>
+          </select>
+        </td>
+      )}
       <td className="px-4 py-5 text-center">
         <DatePickerCell
           value={dateVal}

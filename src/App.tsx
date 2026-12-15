@@ -8213,7 +8213,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         }
       }
 
-      if (isStage && stageWeekFilter !== 'All') {
+      if (!isMarag3atMode && isStage && stageWeekFilter !== 'All') {
         if (String(item.week || '').trim().toLowerCase() !== String(stageWeekFilter).trim().toLowerCase()) return false;
       }
 
@@ -8550,7 +8550,9 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     // Stage tabs (Junior 4 .. Senior 3)
     return (
       <>
-        <th className="px-4 py-4 text-center th-style w-28"><ColFilter colKey="week" label="الأسبوع" /></th>
+        {!isMarag3atMode && (
+          <th className="px-4 py-4 text-center th-style w-28"><ColFilter colKey="week" label="الأسبوع" /></th>
+        )}
         <th className="px-4 py-4 text-center th-style w-32"><ColFilter colKey="date" label="التاريخ" /></th>
         <th className="px-8 py-4 text-right th-style">اسم الدرس / OP NAME</th>
         <th className="px-3 py-4 text-center th-style"><ColFilter colKey="subject" label="المادة" /></th>
@@ -8778,7 +8780,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     extraNames: uniqueExtraNames
   }), [uniqueBranches, uniqueYears, uniqueTypes, uniqueFormats, editorsList, uniqueExtraNames]);
 
-  const colSpan = isOperations ? 7 : isTagme3at ? (tagmeViewMode === 'SIMPLE' ? 8 : 13) : isStageTab ? (isMarag3atStagePilot ? (isMarag3atStatusPilot ? 17 : 16) : 13) : activeGid === '0' ? 18 : activeGid === '1939073164' ? (veViewMode === 'SIMPLE' ? 18 : 23) : activeGid === '1436746012' ? 19 : activeGid === '798246690' ? 16 : 7;
+  const colSpan = isOperations ? 7 : isTagme3at ? (tagmeViewMode === 'SIMPLE' ? 8 : 13) : isStageTab ? ((isMarag3atStagePilot ? (isMarag3atStatusPilot ? 17 : 16) : 13) - (isMarag3atMode ? 1 : 0)) : activeGid === '0' ? 18 : activeGid === '1939073164' ? (veViewMode === 'SIMPLE' ? 18 : 23) : activeGid === '1436746012' ? 19 : activeGid === '798246690' ? 16 : 7;
 
   const effectiveLoading = isTagme3at 
     ? (isTagmeDbLoading && tagmeDbRows.length === 0)
@@ -11371,8 +11373,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             )}
           </div>
 
-          {/* Week Filter Pills Bar (For Stage Sheets) */}
-          {isStage && !isReelsStage && availableWeeks.length > 0 && (
+          {/* Week Filter Pills Bar (For Normal Stage Sheets only) */}
+          {!isMarag3atMode && isStage && !isReelsStage && availableWeeks.length > 0 && (
             <div className="flex flex-wrap gap-2.5 items-center bg-white/[0.02] border border-white/[0.05] p-3.5 rounded-2xl animate-fadeIn shadow-lg" dir="rtl">
               <span className="text-xs font-black text-muted ml-2">📌 تصفية بالأسبوع:</span>
               <button
@@ -12565,6 +12567,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                           isMarag3atStatusPilot={isMarag3atStatusPilot}
                           onToggleStageDone={(nextDone: boolean) => handleStagePilotFieldSync(item, 'done', nextDone)}
                           onToggleStageMissing={(nextMissing: boolean) => handleStagePilotFieldSync(item, 'missingDetails', nextMissing)}
+                          hideWeekCol={isMarag3atMode}
                         />
                       );
                     }) : (

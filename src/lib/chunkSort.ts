@@ -43,6 +43,11 @@ export function sortMultiLineLessonName(text: string): string {
   const lines = text.split('\n');
   if (lines.length <= 1) return text;
 
+  // Preserve exact user-chosen order for Marag3at (RE-) reviews
+  if (lines.some(l => /^RE(?:[\s\-_]|$)/i.test(l.trim().replace(/^\[يوتيوب\]\s*/i, '').trim()))) {
+    return text;
+  }
+
   const chunks = lines.map(l => getChunkNumber(l));
   if (!chunks.some(c => c !== null)) return text;
 
@@ -68,6 +73,12 @@ export function sortCombinedFilingName(filingName: string, nameText?: string): s
 
   if (filingName.includes('\n')) {
     return sortMultiLineLessonName(filingName);
+  }
+
+  // Preserve exact user-chosen order for Marag3at (RE-) reviews
+  const checkStr = `${nameText || ''}\n${filingName}`;
+  if (checkStr.split('\n').some(l => /^RE(?:[\s\-_]|$)/i.test(l.trim().replace(/^\[يوتيوب\]\s*/i, '').trim()))) {
+    return filingName;
   }
 
   const delimiter = filingName.includes(' + ') ? ' + ' : filingName.includes(' | ') ? ' | ' : null;

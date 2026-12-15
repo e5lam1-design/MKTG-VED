@@ -782,6 +782,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
   // Enabled for ALL 9 Marag3at stage sheets (marag3at_j4_26..marag3at_s3_26); strictly false in normal Tagme3at mode
   const isMarag3atStagePilot = isMarag3atMode && Boolean(activeStageTableMap[activeGid]);
+  // Pilot flag for `حالة المونتاج` column (Done ✓ + تفاصيل ناقصة !): Junior 4 first — 1-line flip to roll out to all 9 stages
+  const isMarag3atStatusPilot = isMarag3atMode && activeStageTableMap[activeGid] === 'marag3at_j4_26';
 
   // ─── Direct Supabase Database for Tagme3at (tagme3at_26 / marag3at_26) ───────
   const [tagmeDbRows, setTagmeDbRows] = useState<any[]>(() => {
@@ -1184,7 +1186,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       }
 
       // Reverse sync (marag3at_26 -> target marag3at_<year>_26): mirror shared fields back to the row's stage table & local cache
-      const pilotSyncFields = ['notesMarketing', 'intro', 'introDate', 'intro_date', 'priority', 'done', 'missingDetails', 'missing_details', 'cancel', 'date'];
+      const pilotSyncFields = ['notesMarketing', 'intro', 'introDate', 'intro_date', 'priority', 'done', 'missingDetails', 'missing_details', 'cancel', 'postponed', 'date'];
       if (isMarag3atMode && !isDemo && pilotSyncFields.includes(field)) {
         const rawStageKey = String(itemKey || '').replace(/^tgm-/, '');
         const matchedRow = updatedRows?.[0] || tagmeDbRows.find((r: any) => r.uniqueKey === itemKey || r.id === itemKey);
@@ -1750,6 +1752,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             priority: i.priority === true,
             done: i.done === true,
             cancel: i.cancel === true,
+            postponed: i.postponed === true,
             missingDetails: i.missing_details === true,
             addedAt: i.added_at || i.created_at || '',
             createdAt: i.created_at,
@@ -1782,6 +1785,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 p.priority === m.priority &&
                 p.done === m.done &&
                 p.cancel === m.cancel &&
+                p.postponed === m.postponed &&
                 p.missingDetails === m.missingDetails
               );
             })
@@ -2195,6 +2199,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               priority: payload.new.priority === true,
               done: payload.new.done === true,
               cancel: payload.new.cancel === true,
+              postponed: payload.new.postponed === true,
               missingDetails: payload.new.missing_details === true,
               addedAt: payload.new.added_at || payload.new.created_at || '',
               createdAt: payload.new.created_at,
@@ -2226,6 +2231,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               priority: payload.new.priority === true,
               done: payload.new.done === true,
               cancel: payload.new.cancel === true,
+              postponed: payload.new.postponed === true,
               missingDetails: payload.new.missing_details === true,
               addedAt: payload.new.added_at || payload.new.created_at || '',
               createdAt: payload.new.created_at,
@@ -2271,6 +2277,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       priority: 'priority',
       done: 'done',
       cancel: 'cancel',
+      postponed: 'postponed',
       missingDetails: 'missing_details'
     };
 
@@ -2288,6 +2295,10 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           if (field === 'notesMarketing') {
             next.notesMarketingUpdatedAt = nowIso;
             next.notesMarketingUpdatedBy = currentUser;
+          }
+          if (field === 'missingDetails' || field === 'missing_details' || field === 'cancel') {
+            next.missingDetails = value;
+            next.cancel = value;
           }
           return next;
         }
@@ -2309,6 +2320,10 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       if (field === 'notesMarketing') {
         updatePayload.notes_marketing_updated_at = nowIso;
         updatePayload.notes_marketing_updated_by = currentUser;
+      }
+      if (field === 'missingDetails' || field === 'missing_details' || field === 'cancel') {
+        updatePayload.missing_details = value;
+        updatePayload.cancel = value;
       }
 
       let query = supabase.from(tbl).update(updatePayload);
@@ -2344,10 +2359,10 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     }
   };
 
-  // Pilot two-way sync handler (marag3at_j5_26 -> marag3at_26) for Marketing Notes, Intro, Intro Date, Priority
+  // Pilot two-way sync handler (marag3at_<year>_26 -> marag3at_26) for Marketing Notes, Intro, Intro Date, Priority, Done, Missing Details
   const handleStagePilotFieldSync = async (
     stageItem: any,
-    field: 'notesMarketing' | 'intro' | 'introDate' | 'priority',
+    field: 'notesMarketing' | 'intro' | 'introDate' | 'priority' | 'done' | 'missingDetails',
     value: any,
     customTimestamp?: string,
     customAuthor?: string
@@ -8536,6 +8551,14 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             <th className="px-3 py-4 text-center th-style">Marketing Notes</th>
             <th className="px-4 py-4 text-center th-style text-sky-400 font-bold">Intro</th>
             <th className="px-4 py-4 text-center th-style text-purple-400 font-bold">Priority</th>
+            {isMarag3atStatusPilot && (
+              <th className="px-4 py-4 text-center th-style text-emerald-400 font-bold">
+                <div className="flex flex-col items-center leading-tight gap-0.5">
+                  <span>Status</span>
+                  <span className="text-[13px] font-black arabic-text text-white/95">المونتاج</span>
+                </div>
+              </th>
+            )}
           </>
         )}
         <th className="px-6 py-4 text-center th-style">تجميعه ✓</th>
@@ -8745,7 +8768,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     extraNames: uniqueExtraNames
   }), [uniqueBranches, uniqueYears, uniqueTypes, uniqueFormats, editorsList, uniqueExtraNames]);
 
-  const colSpan = isOperations ? 7 : isTagme3at ? (tagmeViewMode === 'SIMPLE' ? 8 : 13) : isStageTab ? (isMarag3atStagePilot ? 16 : 13) : activeGid === '0' ? 18 : activeGid === '1939073164' ? (veViewMode === 'SIMPLE' ? 18 : 23) : activeGid === '1436746012' ? 19 : activeGid === '798246690' ? 16 : 7;
+  const colSpan = isOperations ? 7 : isTagme3at ? (tagmeViewMode === 'SIMPLE' ? 8 : 13) : isStageTab ? (isMarag3atStagePilot ? (isMarag3atStatusPilot ? 17 : 16) : 13) : activeGid === '0' ? 18 : activeGid === '1939073164' ? (veViewMode === 'SIMPLE' ? 18 : 23) : activeGid === '1436746012' ? 19 : activeGid === '798246690' ? 16 : 7;
 
   const effectiveLoading = isTagme3at 
     ? (isTagmeDbLoading && tagmeDbRows.length === 0)
@@ -9532,8 +9555,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                       <span className="text-[10px] font-black text-amber-300 arabic-text shrink-0 pl-1">
                         نسب المراحل:
                       </span>
-                      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5 flex-1">
-                        {marag3atGlobalStats.stagesMini.map((st) => {
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 flex-1">
+                        {marag3atGlobalStats.stagesMini.filter(st => st.short !== 'S2' && st.short !== 'S3').map((st) => {
                           const isAct = activeGid === st.gid;
                           const isFull = st.total > 0 && st.pct === 100;
                           return (
@@ -9591,8 +9614,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                       <span className="text-[10px] font-black text-cyan-300/90 arabic-text shrink-0 pl-1">
                         🎬 المتصوّر (OP):
                       </span>
-                      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5 flex-1">
-                        {op27ReFilmedStats.byStage.map((st) => {
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5 flex-1">
+                        {op27ReFilmedStats.byStage.filter(st => st.short !== 'S2' && st.short !== 'S3').map((st) => {
                           const isFull = st.total > 0 && st.pct === 100;
                           return (
                             <button
@@ -12529,6 +12552,9 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                           onToggleStageIntro={(nextIntro: boolean) => handleStagePilotFieldSync(item, 'intro', nextIntro)}
                           onUpdateStageIntroDate={(nextDate: string) => handleStagePilotFieldSync(item, 'introDate', nextDate)}
                           onToggleStagePriority={(nextPri: boolean) => handleStagePilotFieldSync(item, 'priority', nextPri)}
+                          isMarag3atStatusPilot={isMarag3atStatusPilot}
+                          onToggleStageDone={(nextDone: boolean) => handleStagePilotFieldSync(item, 'done', nextDone)}
+                          onToggleStageMissing={(nextMissing: boolean) => handleStagePilotFieldSync(item, 'missingDetails', nextMissing)}
                         />
                       );
                     }) : (

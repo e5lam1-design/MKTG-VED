@@ -23,7 +23,6 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { toast } from '../lib/toast';
-import { sortTasksByChunkAscending } from '../lib/chunkSort';
 import { getTargetStage26, isMarag3atReLesson } from '../lib/stageHelpers';
 import op27Data from '../data/op27_tasks.json';
 
@@ -119,6 +118,7 @@ const BunnyLinkPill: React.FC<{ task: TaskItem }> = ({ task }) => {
             try { 
               localStorage.setItem(`dur_${url}`, data.duration);
               if (task.bunnyVideoId) localStorage.setItem(`dur_${task.bunnyVideoId}`, data.duration);
+              window.dispatchEvent(new Event('op27_duration_loaded'));
             } catch {}
           } else if (isMounted && (data.status === 'queued' || !data.duration)) {
             setTimeout(fetchDur, 600);
@@ -566,22 +566,57 @@ export const Op27View: React.FC<Op27ViewProps> = ({
     });
   }, [baseContextTasks, bunnyFilter]);
 
+  // Preserve exact user click order (1st clicked -> 2nd clicked -> ...) + manual reorder support
   const selectedTaskObjects = useMemo(() => {
-    const raw = modeTasks.filter(t => selectedTasks.includes(t.id));
-    return sortTasksByChunkAscending(raw);
+    const byId = new Map<string, TaskItem>();
+    modeTasks.forEach(t => byId.set(t.id, t));
+    return selectedTasks
+      .map(id => byId.get(id))
+      .filter((t): t is TaskItem => Boolean(t));
   }, [modeTasks, selectedTasks]);
 
-  // Formatted total duration sum
+  const moveSelectedTask = (idx: number, delta: -1 | 1) => {
+    setSelectedTasks(prev => {
+      const target = idx + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(idx, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  };
+
+  const [durationTick, setDurationTick] = useState(0);
+  useEffect(() => {
+    const onDurLoaded = () => setDurationTick(t => t + 1);
+    window.addEventListener('op27_duration_loaded', onDurLoaded);
+    return () => window.removeEventListener('op27_duration_loaded', onDurLoaded);
+  }, []);
+
+  const getTaskDurationStr = (task: TaskItem): string => {
+    let durStr = '';
+    if (task.bunnyVideoId) {
+      const url = task.bunnyLibraryId
+        ? `https://video.bunnycdn.com/play/${task.bunnyLibraryId}/${task.bunnyVideoId}`
+        : '';
+      try {
+        durStr =
+          (url ? localStorage.getItem(`dur_${url}`) : '') ||
+          localStorage.getItem(`dur_${task.bunnyVideoId}`) ||
+          '';
+      } catch {}
+    }
+    if (!durStr && (task as any).duration) {
+      durStr = String((task as any).duration);
+    }
+    return durStr && durStr !== '0:00:00' && durStr !== '00:00' ? durStr : '';
+  };
+
+  // Formatted total duration sum (live-updates as BunnyLinkPill finishes loading durations)
   const formattedTotalTime = useMemo(() => {
     let totalSeconds = 0;
     selectedTaskObjects.forEach(task => {
-      let durStr = '';
-      if (task.bunnyVideoId) {
-        const url = `https://video.bunnycdn.com/play/${task.bunnyLibraryId}/${task.bunnyVideoId}`;
-        try {
-          durStr = localStorage.getItem(`dur_${url}`) || '';
-        } catch {}
-      }
+      const durStr = getTaskDurationStr(task);
       if (durStr) {
         const clean = durStr.replace(/[^\d:]/g, '');
         if (clean.includes(':')) {
@@ -597,7 +632,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
     const m = Math.floor((totalSeconds % 3600) / 60);
     const s = totalSeconds % 60;
     return `${h > 0 ? `${h}:` : ''}${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  }, [selectedTaskObjects]);
+  }, [selectedTaskObjects, durationTick]);
 
   const selectedTeacher = selectedTaskObjects[0]?.teacher?.trim() || '';
   const selectedStageGid = selectedTaskObjects[0] ? getTargetStage26(selectedTaskObjects[0]).gid : '';
@@ -1448,26 +1483,38 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                           );
                           const isSelectionLocked = isDifferentTeacher || isDifferentStage;
 
+                          const selectedOrderNum = selectedTasks.indexOf(task.id) + 1;
+
                           return (
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={() => toggleSelectTask(task.id)}
-                              className={`w-5 h-5 accent-purple-600 rounded transition-all ${
-                                isSelectionLocked
-                                  ? 'opacity-25 cursor-not-allowed filter grayscale'
-                                  : 'cursor-pointer hover:scale-110'
-                              }`}
-                              title={
-                                isDifferentTeacher
-                                  ? `مدرس مختلف (${task.teacher}) - تم تحديد دروس للمدرس (${selectedTeacher})`
-                                  : isDifferentStage
-                                    ? 'مرحلة دراسية مختلفة - لا يمكن الدمج إلا لنفس المرحلة'
-                                    : isMarag3atMode
-                                      ? 'تحديد لإرسالها للمراجعات'
-                                      : 'تحديد لإضافتها للتجميعة'
-                              }
-                            />
+                            <div className="inline-flex items-center justify-center gap-1.5">
+                              {selectedOrderNum > 0 && (
+                                <span
+                                  className="w-5 h-5 rounded-full bg-purple-600 text-white text-[10px] font-black font-mono flex items-center justify-center shadow-md shadow-purple-600/40 shrink-0"
+                                  title={`الترتيب في التجميعة: #${selectedOrderNum}`}
+                                >
+                                  {selectedOrderNum}
+                                </span>
+                              )}
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => toggleSelectTask(task.id)}
+                                className={`w-5 h-5 accent-purple-600 rounded transition-all ${
+                                  isSelectionLocked
+                                    ? 'opacity-25 cursor-not-allowed filter grayscale'
+                                    : 'cursor-pointer hover:scale-110'
+                                }`}
+                                title={
+                                  isDifferentTeacher
+                                    ? `مدرس مختلف (${task.teacher}) - تم تحديد دروس للمدرس (${selectedTeacher})`
+                                    : isDifferentStage
+                                      ? 'مرحلة دراسية مختلفة - لا يمكن الدمج إلا لنفس المرحلة'
+                                      : isMarag3atMode
+                                        ? 'تحديد لإرسالها للمراجعات'
+                                        : 'تحديد لإضافتها للتجميعة'
+                                }
+                              />
+                            </div>
                           );
                         })()}
                       </td>
@@ -1566,44 +1613,93 @@ export const Op27View: React.FC<Op27ViewProps> = ({
             initial={{ opacity: 0, y: 50, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 50, scale: 0.9 }}
-            className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 bg-[#0d121c]/95 border-2 border-purple-500/50 backdrop-blur-2xl px-8 py-4 rounded-3xl shadow-[0_0_50px_rgba(147,51,234,0.6)] flex items-center gap-8 text-white max-w-3xl w-full justify-between"
+            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-[#0d121c]/95 border-2 border-purple-500/50 backdrop-blur-2xl px-6 py-4 rounded-3xl shadow-[0_0_50px_rgba(147,51,234,0.6)] flex flex-col gap-3 text-white max-w-4xl w-[95%]"
             dir="rtl"
           >
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-purple-500/20 border border-purple-500/40 flex items-center justify-center text-purple-400 font-bold text-xl animate-pulse shrink-0">
-                {selectedTasks.length}
-              </div>
-              <div className="flex flex-col text-right min-w-0">
-                <span className="text-base font-bold text-white arabic-text flex items-center gap-2">
-                  <span>{isMarag3atMode ? 'تم تحديد عدة دروس لإرسالها للمراجعات 📚' : 'تم تحديد عدة دروس لتجميعها معاً في يوتيوب 🔗'}</span>
-                  {selectedTeacher && (
-                    <span className="text-xs bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2.5 py-0.5 rounded-lg">
-                      المدرس: {selectedTeacher}
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-purple-500/20 border border-purple-500/40 flex items-center justify-center text-purple-400 font-bold text-lg animate-pulse shrink-0">
+                  {selectedTasks.length}
+                </div>
+                <div className="flex flex-col text-right min-w-0">
+                  <span className="text-sm md:text-base font-bold text-white arabic-text flex items-center gap-2 flex-wrap">
+                    <span>{isMarag3atMode ? 'تم تحديد عدة دروس لإرسالها للمراجعات 📚' : 'تم تحديد عدة دروس لتجميعها معاً في يوتيوب 🔗'}</span>
+                    {selectedTeacher && (
+                      <span className="text-xs bg-purple-500/20 text-purple-300 border border-purple-500/30 px-2.5 py-0.5 rounded-lg">
+                        المدرس: {selectedTeacher}
+                      </span>
+                    )}
+                  </span>
+                  <div className="flex items-center gap-2 flex-wrap mt-1">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-xs text-emerald-300 font-black arabic-text font-mono">
+                      ⏱️ إجمالي الوقت: {formattedTotalTime}
                     </span>
-                  )}
-                </span>
-                <span className="text-xs text-emerald-400 font-bold arabic-text mt-0.5 font-mono">
-                  ⏱️ إجمالي الوقت: {formattedTotalTime}
-                </span>
-                <span className="text-[10px] text-purple-300 arabic-text truncate mt-0.5" title={selectedTaskObjects.map(i => i.name || i.fullName).join(' + ')}>
-                  {selectedTaskObjects.map(i => i.name || i.fullName).join(' + ')}
-                </span>
+                    <span className="text-[11px] text-purple-300/80 arabic-text">
+                      الترتيب حسب اختيارك (يمكنك التعديل بالأسهم)
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  onClick={handleExecuteMerge}
+                  className="px-5 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold arabic-text rounded-2xl shadow-lg shadow-purple-600/40 transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center gap-2 text-xs"
+                >
+                  <span>{isMarag3atMode ? 'إرسال للمراجعات 🚀' : 'تجميع وتحويل للمرحلة 🚀'}</span>
+                </button>
+                <button
+                  onClick={() => setSelectedTasks([])}
+                  className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-muted hover:text-white font-bold arabic-text rounded-2xl transition-all cursor-pointer text-xs"
+                >
+                  إلغاء
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-3 shrink-0">
-              <button
-                onClick={handleExecuteMerge}
-                className="px-6 py-3 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold arabic-text rounded-2xl shadow-lg shadow-purple-600/40 transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center gap-2 text-xs"
-              >
-                <span>{isMarag3atMode ? 'إرسال للمراجعات 🚀' : 'تجميع وتحويل للمرحلة 🚀'}</span>
-              </button>
-              <button
-                onClick={() => setSelectedTasks([])}
-                className="px-4 py-3 bg-white/10 hover:bg-white/20 text-muted hover:text-white font-bold arabic-text rounded-2xl transition-all cursor-pointer text-xs"
-              >
-                إلغاء
-              </button>
+            {/* Ordered Lesson Chips with Reorder Controls */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-white/10 max-h-28 overflow-y-auto">
+              {selectedTaskObjects.map((item, idx) => (
+                <div
+                  key={item.id}
+                  className="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-xl bg-purple-500/15 border border-purple-400/35 text-xs max-w-full"
+                >
+                  <span className="w-5 h-5 rounded-full bg-purple-600 text-white text-[10px] font-black font-mono flex items-center justify-center shrink-0">
+                    {idx + 1}
+                  </span>
+                  <span className="text-[11px] font-bold text-purple-100 arabic-text truncate max-w-[200px]" title={item.name || item.fullName}>
+                    {item.name || item.fullName}
+                  </span>
+                  <div className="inline-flex items-center gap-0.5 mr-0.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveSelectedTask(idx, -1)}
+                      className="w-5 h-5 rounded-md bg-white/10 hover:bg-purple-500/40 disabled:opacity-25 disabled:cursor-not-allowed flex items-center justify-center text-white text-[10px] transition-colors cursor-pointer"
+                      title="تقديم خطوة للأول"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === selectedTaskObjects.length - 1}
+                      onClick={() => moveSelectedTask(idx, 1)}
+                      className="w-5 h-5 rounded-md bg-white/10 hover:bg-purple-500/40 disabled:opacity-25 disabled:cursor-not-allowed flex items-center justify-center text-white text-[10px] transition-colors cursor-pointer"
+                      title="تأخير خطوة للخلف"
+                    >
+                      ↓
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleSelectTask(item.id)}
+                      className="w-5 h-5 rounded-md bg-rose-500/20 hover:bg-rose-500/45 flex items-center justify-center text-rose-300 text-[11px] font-black transition-colors cursor-pointer"
+                      title="إزالة من التجميعة"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           </motion.div>
         )}

@@ -806,6 +806,9 @@ export const StageRow = ({
   onToggleStageIntro,
   onUpdateStageIntroDate,
   onToggleStagePriority,
+  isMarag3atStatusPilot = false,
+  onToggleStageDone,
+  onToggleStageMissing,
 }: any) => {
   const { profile } = useAuth();
   const rowKey = item.uniqueKey || generateKey(item);
@@ -904,12 +907,14 @@ export const StageRow = ({
           ? 'bg-emerald-500/20 shadow-[inset_0_0_25px_rgba(16,185,129,0.4)] ring-2 ring-emerald-500/50 border-emerald-500/50 animate-pulse relative z-10' 
           : isMarag3atPilot
             ? effDone
-              ? 'bg-emerald-500/[0.08] shadow-[inset_0_0_25px_rgba(16,185,129,0.12)]'
+              ? 'bg-emerald-500/[0.09] shadow-[inset_0_0_25px_rgba(16,185,129,0.14)]'
               : (effMissing || effPostponed)
                 ? 'bg-amber-500/[0.08] shadow-[inset_0_0_25px_rgba(245,158,11,0.14)]'
                 : effPriority
-                  ? 'bg-purple-600/[0.08] shadow-[inset_0_0_25px_rgba(147,51,234,0.14)]'
-                  : ''
+                  ? 'bg-purple-600/[0.1] shadow-[inset_0_0_25px_rgba(147,51,234,0.16)]'
+                  : isTagmeChecked
+                    ? 'bg-violet-500/[0.08] shadow-[inset_0_0_22px_rgba(139,92,246,0.12)]'
+                    : ''
             : isTagmeChecked 
               ? 'bg-emerald-500/[0.08]' 
               : ''
@@ -971,7 +976,9 @@ export const StageRow = ({
                     ? 'bg-amber-500 shadow-[0_0_14px_rgba(245,158,11,0.9)] animate-pulse'
                     : effPriority
                       ? 'bg-purple-600 shadow-[0_0_16px_rgba(147,51,234,0.9)] animate-pulse'
-                      : 'bg-white/10 border border-white/10'
+                      : isTagmeChecked
+                        ? 'bg-violet-500 shadow-[0_0_12px_rgba(139,92,246,0.75)]'
+                        : 'bg-white/10 border border-white/10'
               }`}
               title={
                 effDone
@@ -982,7 +989,9 @@ export const StageRow = ({
                       ? 'تفاصيل ناقصة / مشكلة'
                       : effPriority
                         ? 'أولوية (Priority)'
-                        : 'قيد الانتظار'
+                        : isTagmeChecked
+                          ? 'مضاف للتجميعة / المراجعات (قيد المونتاج)'
+                          : 'قيد الانتظار'
               }
             />
           )}
@@ -1050,13 +1059,65 @@ export const StageRow = ({
               <AlertCircle size={18} />
             </button>
           </td>
+          {isMarag3atStatusPilot && (
+            <td className="px-3 py-5 text-center">
+              <div className="flex justify-center gap-2">
+                <button
+                  type="button"
+                  disabled={effPostponed && !effDone}
+                  onClick={() => {
+                    if (effPostponed && !effDone) return;
+                    if (onToggleStageDone) onToggleStageDone(!effDone);
+                  }}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-300 ${
+                    effPostponed && !effDone
+                      ? 'bg-white/5 text-muted opacity-35 cursor-not-allowed'
+                      : effDone
+                        ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/25 ring-2 ring-emerald-400/70 scale-105 cursor-pointer'
+                        : 'bg-white/5 text-muted hover:bg-emerald-500/15 hover:text-emerald-400 hover:scale-105 active:scale-95 cursor-pointer'
+                  }`}
+                  title={
+                    effPostponed && !effDone
+                      ? 'لا يمكن عمل Done والمهمة متعلمة (لسه مكملتش تصوير / Postponed) — ألغِ Postponed أولاً'
+                      : effDone
+                        ? 'مكتمل (Done ✓)'
+                        : 'تحديد كمكتمل (Done)'
+                  }
+                >
+                  <CheckCircle2 size={18} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onToggleStageMissing) onToggleStageMissing(!effMissing);
+                  }}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-300 cursor-pointer ${
+                    effMissing
+                      ? 'bg-amber-500 text-white shadow-lg shadow-amber-500/25 ring-2 ring-amber-300/70 scale-105'
+                      : 'bg-white/5 text-muted hover:bg-amber-500/15 hover:text-amber-400 hover:scale-105 active:scale-95'
+                  }`}
+                  title={effMissing ? 'إلغاء تفاصيل ناقصة' : 'تفاصيل ناقصة (!)'}
+                >
+                  <AlertCircle size={18} />
+                </button>
+              </div>
+            </td>
+          )}
         </>
       )}
       <td className="px-6 py-5 text-center">
         <button
           onClick={() => onTagmeToggle(item, activeLabel, !isTagmeChecked)}
           disabled={!(profile?.role && PERMISSIONS.canAddEntry(profile.role))}
-          className={`w-10 h-10 rounded-xl flex items-center justify-center mx-auto transition-all duration-300 ${isTagmeChecked ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20 ring-2 ring-emerald-400 scale-110' : 'bg-white/5 text-muted hover:bg-emerald-500/10 hover:text-emerald-400'} ${!(profile?.role && PERMISSIONS.canAddEntry(profile.role)) && 'opacity-50 cursor-not-allowed'}`}
+          className={`w-10 h-10 rounded-xl flex items-center justify-center mx-auto transition-all duration-300 ${
+            isTagmeChecked
+              ? isMarag3atPilot
+                ? 'bg-violet-500 text-white border border-violet-400/60 shadow-[0_0_12px_rgba(139,92,246,0.45)] ring-2 ring-violet-400/60 scale-110'
+                : 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20 ring-2 ring-emerald-400 scale-110'
+              : isMarag3atPilot
+                ? 'bg-white/5 text-muted hover:bg-violet-500/15 hover:text-violet-400'
+                : 'bg-white/5 text-muted hover:bg-emerald-500/10 hover:text-emerald-400'
+          } ${!(profile?.role && PERMISSIONS.canAddEntry(profile.role)) && 'opacity-50 cursor-not-allowed'}`}
         >
           <CheckCircle2 size={18} />
         </button>

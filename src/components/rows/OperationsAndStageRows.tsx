@@ -913,7 +913,7 @@ export const StageRow = ({
                 : effPriority
                   ? 'bg-purple-600/[0.1] shadow-[inset_0_0_25px_rgba(147,51,234,0.16)]'
                   : isTagmeChecked
-                    ? 'bg-violet-500/[0.08] shadow-[inset_0_0_22px_rgba(139,92,246,0.12)]'
+                    ? 'bg-pink-500/[0.08] shadow-[inset_0_0_22px_rgba(236,72,153,0.12)]'
                     : ''
             : isTagmeChecked 
               ? 'bg-emerald-500/[0.08]' 
@@ -977,7 +977,7 @@ export const StageRow = ({
                     : effPriority
                       ? 'bg-purple-600 shadow-[0_0_16px_rgba(147,51,234,0.9)] animate-pulse'
                       : isTagmeChecked
-                        ? 'bg-violet-500 shadow-[0_0_12px_rgba(139,92,246,0.75)]'
+                        ? 'bg-pink-500 shadow-[0_0_12px_rgba(236,72,153,0.75)]'
                         : 'bg-white/10 border border-white/10'
               }`}
               title={
@@ -1112,10 +1112,10 @@ export const StageRow = ({
           className={`w-10 h-10 rounded-xl flex items-center justify-center mx-auto transition-all duration-300 ${
             isTagmeChecked
               ? isMarag3atPilot
-                ? 'bg-violet-500 text-white border border-violet-400/60 shadow-[0_0_12px_rgba(139,92,246,0.45)] ring-2 ring-violet-400/60 scale-110'
+                ? 'bg-pink-500 text-white border border-pink-400/60 shadow-[0_0_12px_rgba(236,72,153,0.45)] ring-2 ring-pink-400/60 scale-110'
                 : 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20 ring-2 ring-emerald-400 scale-110'
               : isMarag3atPilot
-                ? 'bg-white/5 text-muted hover:bg-violet-500/15 hover:text-violet-400'
+                ? 'bg-white/5 text-muted hover:bg-pink-500/15 hover:text-pink-400'
                 : 'bg-white/5 text-muted hover:bg-emerald-500/10 hover:text-emerald-400'
           } ${!(profile?.role && PERMISSIONS.canAddEntry(profile.role)) && 'opacity-50 cursor-not-allowed'}`}
         >

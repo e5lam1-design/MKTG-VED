@@ -782,8 +782,16 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
   // Enabled for ALL 9 Marag3at stage sheets (marag3at_j4_26..marag3at_s3_26); strictly false in normal Tagme3at mode
   const isMarag3atStagePilot = isMarag3atMode && Boolean(activeStageTableMap[activeGid]);
-  // Pilot flag for `حالة المونتاج` column (Done ✓ + تفاصيل ناقصة !): Junior 4 first — 1-line flip to roll out to all 9 stages
-  const isMarag3atStatusPilot = isMarag3atMode && activeStageTableMap[activeGid] === 'marag3at_j4_26';
+  // Enabled for all 7 active Marag3at stages (J4 -> S1) for `Status / المونتاج` column (Done ✓ + تفاصيل ناقصة !)
+  const isMarag3atStatusPilot = isMarag3atMode && [
+    'marag3at_j4_26',
+    'marag3at_j5_26',
+    'marag3at_j6_26',
+    'marag3at_m1_26',
+    'marag3at_m2_26',
+    'marag3at_m3_26',
+    'marag3at_s1_26',
+  ].includes(activeStageTableMap[activeGid]);
 
   // ─── Direct Supabase Database for Tagme3at (tagme3at_26 / marag3at_26) ───────
   const [tagmeDbRows, setTagmeDbRows] = useState<any[]>(() => {
@@ -7727,8 +7735,10 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     { label: 'Middle 2', gid: '2113852114', icon: GraduationCap, colorHex: '#2563eb' },
     { label: 'Middle 3', gid: '2089699920', icon: GraduationCap, colorHex: '#2bb881' },
     { label: 'Senior 1', gid: '1640460225', icon: GraduationCap, colorHex: '#61c4be' },
-    { label: 'Senior 2', gid: '595027661', icon: GraduationCap, colorHex: '#00a2ff' },
-    { label: 'Senior 3', gid: '286303232', icon: GraduationCap, colorHex: '#8b5cf6' },
+    ...(!isMarag3atMode ? [
+      { label: 'Senior 2', gid: '595027661', icon: GraduationCap, colorHex: '#00a2ff' },
+      { label: 'Senior 3', gid: '286303232', icon: GraduationCap, colorHex: '#8b5cf6' },
+    ] : []),
     { label: isMarag3atMode ? 'إحصائيات المراجعات 📊' : 'إحصائيات التجميعات 📊', gid: 'analytics_tagme3at', icon: BarChart3, colorHex: '#10b981' },
   ];
 

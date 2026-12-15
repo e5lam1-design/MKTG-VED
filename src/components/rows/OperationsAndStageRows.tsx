@@ -191,7 +191,8 @@ export const TagmeRow = ({
   showPostpone,
   onTogglePostpone,
   onToggleIntro,
-  onUpdateIntroDate
+  onUpdateIntroDate,
+  duplicateCount = 1
 }: any) => {
   const isIntroItem = item.intro === true || String(item.intro) === 'true';
   const isPostponedItem = item.postponed === true || String(item.postponed) === 'true';
@@ -291,6 +292,14 @@ export const TagmeRow = ({
         <div className="flex items-center justify-end gap-4 min-w-[280px] text-right">
           <div className="flex flex-col text-right">
             <span className="text-base font-bold arabic-text mb-1 whitespace-pre-wrap leading-relaxed tracking-wide text-white/95">{item.name}</span>
+            {duplicateCount > 1 && (
+              <span
+                className="inline-flex items-center gap-1 self-end mb-1 px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/50 text-rose-300 text-[10px] font-black arabic-text shadow-[0_0_10px_rgba(244,63,94,0.25)]"
+                title={`هذه المهمة مكررة بنفس الاسم ${duplicateCount} مرات في الشيت`}
+              >
+                ⚠️ متكررة (×{duplicateCount})
+              </span>
+            )}
             {item.filingName && item.filingName !== item.name && (
               <span className="text-[10px] text-muted font-black opacity-40 uppercase tracking-[0.15em]">{item.filingName}</span>
             )}

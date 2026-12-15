@@ -60,6 +60,7 @@ export interface Op27ViewProps {
   onSendToMarag3at?: (taskItem: any, isAdd: boolean) => void;
   marag3atKeys?: Set<string>;
   addedLessonKeys?: Set<string>;
+  singleAddedKeys?: Set<string>;
   youtubeItems?: { [gid: string]: any[] };
   isMarag3atMode?: boolean;
 }
@@ -177,6 +178,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
   onSendToMarag3at,
   marag3atKeys,
   addedLessonKeys,
+  singleAddedKeys,
   youtubeItems,
   isMarag3atMode = false
 }) => {
@@ -342,6 +344,7 @@ export const Op27View: React.FC<Op27ViewProps> = ({
     try { return localStorage.getItem('op27_filter_bypass') === 'true'; } catch { return false; }
   });
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [duplicateSingleModalTask, setDuplicateSingleModalTask] = useState<TaskItem | null>(null);
   const selectedTasksStorageKey = isMarag3atMode ? 'mrg_op27_selected_tasks' : 'op27_selected_tasks';
   const [selectedTasks, setSelectedTasks] = useState<string[]>(() => {
     try {
@@ -1281,6 +1284,14 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                     )
                   );
                   const isAlreadyAdded = isTransferred || isInMarag3atRow || isInAddedSet;
+                  const isAddedAsSingle = Boolean(
+                    singleAddedKeys && (
+                      singleAddedKeys.has(String(task.id).toLowerCase()) ||
+                      singleAddedKeys.has(('yt-op27-' + task.id).toLowerCase()) ||
+                      (normFull && singleAddedKeys.has(normFull)) ||
+                      (normFiling && singleAddedKeys.has(normFiling))
+                    )
+                  );
 
                   return (
                     <motion.tr
@@ -1371,6 +1382,10 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                         <div className="flex flex-col items-center justify-center gap-1.5">
                           <button
                             onClick={() => {
+                              if (isMarag3atMode && isAddedAsSingle) {
+                                setDuplicateSingleModalTask(task);
+                                return;
+                              }
                               if (onExecuteSingleTransfer) {
                                 onExecuteSingleTransfer(task, isMarag3atMode ? true : !isTransferred);
                               } else {
@@ -1384,9 +1399,11 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                             }`}
                             title={
                               isMarag3atMode
-                                ? isAlreadyAdded
-                                  ? 'تمت إضافتها مسبقاً — اضغط لإضافة نسخة جديدة في شيت المرحلة والمراجعات'
-                                  : 'تحويل ونشر الدرس لشيت المرحلة والمراجعات'
+                                ? isAddedAsSingle
+                                  ? 'مضافة بالفعل كنسخة أحادية — اضغط لتأكيد إضافة نسخة تانية'
+                                  : isAlreadyAdded
+                                    ? 'مضافة مسبقاً ضمن تجميعة — اضغط لإضافة نسخة أحادية في شيت المرحلة والمراجعات'
+                                    : 'تحويل ونشر الدرس لشيت المرحلة والمراجعات'
                                 : isTransferred
                                   ? 'تم وضعه فى شيت المرحلة بنجاح (اضغط للإلغاء والحذف من الشيت)'
                                   : 'تحويل ونشر الدرس لشيت المرحلة'
@@ -1398,6 +1415,10 @@ export const Op27View: React.FC<Op27ViewProps> = ({
                             <button
                               type="button"
                               onClick={() => {
+                                if (isAddedAsSingle) {
+                                  setDuplicateSingleModalTask(task);
+                                  return;
+                                }
                                 if (onExecuteSingleTransfer) {
                                   onExecuteSingleTransfer(task, true);
                                 } else {
@@ -1476,6 +1497,67 @@ export const Op27View: React.FC<Op27ViewProps> = ({
           )}
         </motion.div>
       )}
+
+      {/* Duplicate Single Copy Confirmation Modal (Marag3at Mode) */}
+      <AnimatePresence>
+        {duplicateSingleModalTask && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[200] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+            onClick={() => setDuplicateSingleModalTask(null)}
+            dir="rtl"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 12 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-3xl bg-[#0e1525] border-2 border-amber-400/50 shadow-[0_0_50px_rgba(245,158,11,0.3)] p-6 space-y-5 text-right"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+                  <AlertCircle size={22} />
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <h3 className="text-base font-black text-amber-200 arabic-text">
+                    ⚠️ الحصة دي مضافة بالفعل (نسخة أحادية)!
+                  </h3>
+                  <p className="text-xs text-slate-300 arabic-text leading-relaxed">
+                    الحصة <span className="font-black text-white">"{duplicateSingleModalTask.name || duplicateSingleModalTask.fullName}"</span> موجودة بالفعل كـ (نشر يوتيوب لوحدها) في قسم المراجعات. هل متأكد إنك عايز تضيف نسخة تانية متكررة؟
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setDuplicateSingleModalTask(null)}
+                  className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-black arabic-text transition-all cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetTask = duplicateSingleModalTask;
+                    setDuplicateSingleModalTask(null);
+                    if (onExecuteSingleTransfer) {
+                      onExecuteSingleTransfer(targetTask, true);
+                    } else {
+                      handleSingleTransfer(targetTask);
+                    }
+                  }}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-xs font-black arabic-text shadow-lg shadow-amber-500/30 transition-all hover:scale-[1.02] active:scale-95 cursor-pointer"
+                >
+                  أيوة، ضيف نسخة تانية
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Floating Bottom Bar for Selected Merge Tasks (Matching Screenshot) */}
       <AnimatePresence>

@@ -794,6 +794,17 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     } catch {}
     return [];
   });
+  // Track exact duplicate task names in tagme3at_26 / marag3at_26 so TagmeRow can display a `⚠️ متكررة (×N)` badge
+  const duplicateNameCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    (tagmeDbRows || []).forEach((r: any) => {
+      const norm = String(r?.name || '').trim().toLowerCase();
+      if (!norm) return;
+      map.set(norm, (map.get(norm) || 0) + 1);
+    });
+    return map;
+  }, [tagmeDbRows]);
+
   const [isTagmeDbLoading, setIsTagmeDbLoading] = useState(false);
   const lastTagmeUpdatedAtRef = useRef<string | null>((() => {
     try {
@@ -1564,91 +1575,123 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     stagesMini: [],
   });
 
+  const computeMarag3atStatsFromRows = useCallback((rows: any[]) => {
+    const stageDefs = [
+      { gid: '497207661', short: 'J4', label: 'Junior 4' },
+      { gid: '96752860', short: 'J5', label: 'Junior 5' },
+      { gid: '346788121', short: 'J6', label: 'Junior 6' },
+      { gid: '458352282', short: 'M1', label: 'Middle 1' },
+      { gid: '2113852114', short: 'M2', label: 'Middle 2' },
+      { gid: '2089699920', short: 'M3', label: 'Middle 3' },
+      { gid: '1640460225', short: 'S1', label: 'Senior 1' },
+      { gid: '595027661', short: 'S2', label: 'Senior 2' },
+      { gid: '286303232', short: 'S3', label: 'Senior 3' },
+    ];
+
+    const todayLocal = new Date();
+    const isSameLocalDay = (iso?: string | null) => {
+      if (!iso) return false;
+      const d = new Date(iso);
+      return (
+        !isNaN(d.getTime()) &&
+        d.getFullYear() === todayLocal.getFullYear() &&
+        d.getMonth() === todayLocal.getMonth() &&
+        d.getDate() === todayLocal.getDate()
+      );
+    };
+
+    const buckets: Record<string, { total: number; done: number; uploaded: number }> = {};
+    stageDefs.forEach(s => { buckets[s.short] = { total: 0, done: 0, uploaded: 0 }; });
+
+    const list = Array.isArray(rows) ? rows : [];
+    let overallTotal = list.length;
+    let overallDone = 0;
+    let todayDone = 0;
+    let uploadedCount = 0;
+
+    for (const r of list) {
+      const isDone = r?.done === true || String(r?.done) === 'true';
+      const isUploaded = r?.uploaded === true || String(r?.uploaded) === 'true';
+      const doneTs = r?.doneAt || r?.done_at || r?.updatedAt || r?.updated_at;
+
+      if (isDone) {
+        overallDone++;
+        if (isSameLocalDay(doneTs)) todayDone++;
+      }
+      if (isUploaded) uploadedCount++;
+
+      let stageShort = '';
+      const rawName = String(r?.name || '');
+      for (const line of rawName.split(/\r?\n/)) {
+        const cleaned = line.trim().replace(/^\[يوتيوب\]\s*/i, '').trim();
+        const m = cleaned.match(/^RE[\s\-_]+(J4|J5|J6|M1|M2|M3|S1|S2|S3)(?:[\s\-_]|$)/i);
+        if (m) {
+          stageShort = m[1].toUpperCase();
+          break;
+        }
+      }
+      if (!stageShort) {
+        stageShort = getTargetStage26({
+          name: rawName,
+          fullName: rawName,
+          filingName: r?.filingName || r?.filing_name || '',
+          stage: r?.opSheet || r?.op_sheet || '',
+        }).year.toUpperCase();
+      }
+      if (buckets[stageShort]) {
+        buckets[stageShort].total++;
+        if (isDone) buckets[stageShort].done++;
+        if (isUploaded) buckets[stageShort].uploaded++;
+      }
+    }
+
+    const stagesMini = stageDefs.map(def => {
+      const b = buckets[def.short];
+      return {
+        gid: def.gid,
+        short: def.short,
+        label: def.label,
+        total: b.total,
+        done: b.done,
+        uploaded: b.uploaded,
+        pct: b.total > 0 ? Math.round((b.done / b.total) * 100) : 0,
+      };
+    });
+
+    return {
+      overallTotal,
+      overallDone,
+      overallPct: overallTotal > 0 ? Math.round((overallDone / overallTotal) * 100) : 0,
+      todayDone,
+      uploadedCount,
+      uploadedBase: overallTotal,
+      uploadedPct: overallTotal > 0 ? Math.round((uploadedCount / overallTotal) * 100) : 0,
+      stagesMini,
+    };
+  }, []);
+
   const fetchMarag3atGlobalStats = useCallback(async () => {
     if (!isMarag3atMode || isDemo) return;
+    // Derive directly from in-memory tagmeDbRows when available (0 extra Supabase queries, instant updates!)
+    if (Array.isArray(tagmeDbRows) && tagmeDbRows.length > 0) {
+      setMarag3atGlobalStats(computeMarag3atStatsFromRows(tagmeDbRows));
+      return;
+    }
     try {
-      const stageDefs = [
-        { gid: '497207661', short: 'J4', label: 'Junior 4', table: 'marag3at_j4_26' },
-        { gid: '96752860', short: 'J5', label: 'Junior 5', table: 'marag3at_j5_26' },
-        { gid: '346788121', short: 'J6', label: 'Junior 6', table: 'marag3at_j6_26' },
-        { gid: '458352282', short: 'M1', label: 'Middle 1', table: 'marag3at_m1_26' },
-        { gid: '2113852114', short: 'M2', label: 'Middle 2', table: 'marag3at_m2_26' },
-        { gid: '2089699920', short: 'M3', label: 'Middle 3', table: 'marag3at_m3_26' },
-        { gid: '1640460225', short: 'S1', label: 'Senior 1', table: 'marag3at_s1_26' },
-        { gid: '595027661', short: 'S2', label: 'Senior 2', table: 'marag3at_s2_26' },
-        { gid: '286303232', short: 'S3', label: 'Senior 3', table: 'marag3at_s3_26' },
-      ];
-
-      const todayLocal = new Date();
-      const isSameLocalDay = (iso?: string | null) => {
-        if (!iso) return false;
-        const d = new Date(iso);
-        return (
-          !isNaN(d.getTime()) &&
-          d.getFullYear() === todayLocal.getFullYear() &&
-          d.getMonth() === todayLocal.getMonth() &&
-          d.getDate() === todayLocal.getDate()
-        );
-      };
-
-      const [mainRes, ...stageResults] = await Promise.all([
-        supabase.from('marag3at_26').select('done, uploaded, updated_at'),
-        ...stageDefs.map((s) => supabase.from(s.table).select('delivered, is_tagme3a, uploaded, updated_at')),
-      ]);
-
-      const mainRows = mainRes.data || [];
-      let overallTotal = mainRows.length;
-      let overallDone = mainRows.filter((r: any) => r.done === true).length;
-      let todayDone = mainRows.filter((r: any) => r.done === true && isSameLocalDay(r.updated_at)).length;
-      let uploadedCount = mainRows.filter((r: any) => r.uploaded === true).length;
-      let uploadedBase = 0;
-
-      const stagesMini = stageDefs.map((def, idx) => {
-        const rows = stageResults[idx]?.data || [];
-        const total = rows.length;
-        const done = rows.filter((r: any) => r.delivered === true || r.is_tagme3a === true || r.uploaded === true).length;
-        const uploaded = rows.filter((r: any) => r.uploaded === true).length;
-        const doneToday = rows.filter(
-          (r: any) => (r.delivered === true || r.uploaded === true) && isSameLocalDay(r.updated_at)
-        ).length;
-
-        overallTotal += total;
-        overallDone += done;
-        todayDone += doneToday;
-        uploadedCount += uploaded;
-        uploadedBase += total;
-
-        return {
-          gid: def.gid,
-          short: def.short,
-          label: def.label,
-          total,
-          done,
-          uploaded,
-          pct: total > 0 ? Math.round((done / total) * 100) : 0,
-        };
-      });
-
-      const finalUploadBase = uploadedBase > 0 ? uploadedBase : overallTotal;
-      setMarag3atGlobalStats({
-        overallTotal,
-        overallDone,
-        overallPct: overallTotal > 0 ? Math.round((overallDone / overallTotal) * 100) : 0,
-        todayDone,
-        uploadedCount,
-        uploadedBase: finalUploadBase,
-        uploadedPct: finalUploadBase > 0 ? Math.round((uploadedCount / finalUploadBase) * 100) : 0,
-        stagesMini,
-      });
+      const { data, error } = await supabase
+        .from('marag3at_26')
+        .select('name, filing_name, op_sheet, done, done_at, uploaded, cancel, missing_details, updated_at');
+      if (error) throw error;
+      setMarag3atGlobalStats(computeMarag3atStatsFromRows(data || []));
     } catch (err) {
       console.error('Error loading marag3at global stats:', err);
     }
-  }, [isMarag3atMode, isDemo]);
+  }, [isMarag3atMode, isDemo, tagmeDbRows, computeMarag3atStatsFromRows]);
 
   useEffect(() => {
     if (!isMarag3atMode) return;
     fetchMarag3atGlobalStats();
-  }, [isMarag3atMode, fetchMarag3atGlobalStats, tagmeDbRows, stageDbRows, activeGid]);
+  }, [isMarag3atMode, fetchMarag3atGlobalStats]);
 
   const fetchStageDb = async (gid: string, isSilent = false) => {
     const tbl = activeStageTableMap[gid];
@@ -7798,8 +7841,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
 
   const tagmeStatusCounts = useMemo(() => {
-    if (!isTagme3at || !Array.isArray(combinedData)) return { All: 0, Pending: 0, Done: 0, Unassigned: 0, Missing: 0 };
-    let all = 0, pending = 0, done = 0, unassigned = 0, missing = 0;
+    if (!isTagme3at || !Array.isArray(combinedData)) return { All: 0, Pending: 0, Done: 0, Unassigned: 0, Missing: 0, Duplicate: 0 };
+    let all = 0, pending = 0, done = 0, unassigned = 0, missing = 0, duplicate = 0;
 
     combinedData.forEach((item: any) => {
       all++;
@@ -7808,6 +7851,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       const isDone = stOverride?.done !== undefined ? Boolean(stOverride.done) : (item.done === true || item.done === 'TRUE' || String(item.done) === 'true');
       const isMissing = stOverride?.missingDetails !== undefined ? Boolean(stOverride.missingDetails) : (item.missingDetails === true || item.missing_details === true || item.cancel === true || String(item.cancel) === 'true');
       const isAssigned = isAssignedEditor(item.editor);
+      const normName = String(item?.name || '').trim().toLowerCase();
+      if (normName && (duplicateNameCounts.get(normName) || 0) > 1) duplicate++;
 
       if (isMissing) missing++;
       if (isDone) {
@@ -7820,8 +7865,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       }
     });
 
-    return { All: all, Pending: pending, Done: done, Unassigned: unassigned, Missing: missing };
-  }, [isTagme3at, combinedData, taskStatuses]);
+    return { All: all, Pending: pending, Done: done, Unassigned: unassigned, Missing: missing, Duplicate: duplicate };
+  }, [isTagme3at, combinedData, taskStatuses, duplicateNameCounts]);
 
   const reelsStatusCounts = useMemo(() => {
     if (!isReelsStage) return { All: 0, Done: 0, Edit: 0, Missing: 0, Canceled: 0, Filmed: 0, Pending: 0, Unassigned: 0 };
@@ -8110,6 +8155,10 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         if (statusFilter === 'Unassigned') {
           if (isDone || isMissing || isAssigned) return false;
         }
+        if (statusFilter === 'Duplicate') {
+          const normName = String(item?.name || '').trim().toLowerCase();
+          if (!normName || (duplicateNameCounts.get(normName) || 0) <= 1) return false;
+        }
       }
 
       if (isReelsStage && statusFilter !== 'All') {
@@ -8214,6 +8263,16 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
       return true;
     });
+
+    if (isTagme3at && statusFilter === 'Duplicate') {
+      const sorted = [...filtered];
+      sorted.sort((a: any, b: any) => {
+        const nameA = String(a.name || '').trim().toLowerCase();
+        const nameB = String(b.name || '').trim().toLowerCase();
+        return nameA.localeCompare(nameB, 'ar');
+      });
+      return sorted;
+    }
 
     if (sortBy === 'name') {
       const sorted = [...filtered];
@@ -9470,7 +9529,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                   {/* Row 2: 9-Stages Clean Grid (No Scrollbar) */}
                   {marag3atGlobalStats.stagesMini.length > 0 && (
                     <div className="pt-2.5 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center gap-2">
-                      <span className="text-[10px] font-black text-indigo-300/90 arabic-text shrink-0 pl-1">
+                      <span className="text-[10px] font-black text-amber-300 arabic-text shrink-0 pl-1">
                         نسب المراحل:
                       </span>
                       <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5 flex-1">
@@ -9489,20 +9548,22 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                               }}
                               className={`px-2 py-1.5 rounded-xl border transition-all cursor-pointer group ${
                                 isAct
-                                  ? 'bg-indigo-500/25 border-indigo-400/70 shadow-[0_0_12px_rgba(99,102,241,0.28)]'
+                                  ? 'bg-amber-500/20 border-amber-400/75 shadow-[0_0_12px_rgba(251,191,36,0.3)]'
                                   : isFull
                                   ? 'bg-emerald-500/15 border-emerald-400/45 shadow-[0_0_10px_rgba(16,185,129,0.16)] hover:bg-emerald-500/25'
+                                  : st.total > 0
+                                  ? 'bg-amber-500/[0.08] border-amber-400/35 hover:bg-amber-500/15 hover:border-amber-300/60'
                                   : 'bg-white/[0.025] border-white/[0.08] hover:bg-white/[0.07] hover:border-white/20'
                               }`}
                               title={`${st.label}: ${st.done}/${st.total} (${st.pct}%)`}
                             >
                               <div className="flex items-center justify-between gap-1 text-[10px] font-black font-mono leading-none mb-1.5 whitespace-nowrap">
-                                <span className={isAct ? 'text-indigo-200' : 'text-white'}>{st.short}</span>
+                                <span className={isAct ? 'text-amber-200' : isFull ? 'text-emerald-200' : st.total > 0 ? 'text-amber-100' : 'text-white'}>{st.short}</span>
                                 <span className="inline-flex items-center gap-1" dir="ltr">
                                   <span className={isFull ? 'text-emerald-300' : st.total > 0 ? 'text-white' : 'text-slate-500'}>
                                     {st.done}/{st.total}
                                   </span>
-                                  <span className={`text-[9px] font-bold ${isFull ? 'text-emerald-400/90' : st.total > 0 ? 'text-cyan-300/80' : 'text-slate-500/80'}`}>
+                                  <span className={`text-[9px] font-bold ${isFull ? 'text-emerald-400/90' : st.total > 0 ? 'text-amber-300' : 'text-slate-500/80'}`}>
                                     ({st.pct}%)
                                   </span>
                                 </span>
@@ -9512,7 +9573,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                                   className={`h-full rounded-full transition-all duration-500 ${
                                     isFull
                                       ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]'
-                                      : 'bg-gradient-to-l from-cyan-400 to-indigo-400'
+                                      : 'bg-gradient-to-l from-amber-400 to-yellow-400 shadow-[0_0_8px_rgba(251,191,36,0.45)]'
                                   }`}
                                   style={{ width: `${Math.min(100, st.pct)}%` }}
                                 />
@@ -10677,6 +10738,9 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                     { id: 'Pending', label: 'PENDING' },
                     { id: 'Missing', label: 'تفاصيل ناقصة ⚠️' },
                     { id: 'Unassigned', label: 'بدون مونتير 👤' },
+                    ...(isMarag3atMode || tagmeStatusCounts.Duplicate > 0
+                      ? [{ id: 'Duplicate', label: 'متكرر ⚠️' }]
+                      : []),
                     { id: 'Done', label: 'DONE' }
                   ].map((f) => {
                     const count = (tagmeStatusCounts as any)[f.id] || 0;
@@ -10690,12 +10754,16 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                               ? 'bg-amber-500 text-white shadow-lg shadow-amber-500/30 ring-2 ring-amber-400/50'
                               : f.id === 'Missing'
                                 ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/30 ring-2 ring-rose-400/50'
-                                : 'bg-primary text-white shadow-lg shadow-primary/30'
+                                : f.id === 'Duplicate'
+                                  ? 'bg-orange-600 text-white shadow-lg shadow-orange-600/30 ring-2 ring-orange-400/50'
+                                  : 'bg-primary text-white shadow-lg shadow-primary/30'
                             : f.id === 'Unassigned'
                               ? 'text-amber-300 hover:bg-amber-500/10'
                               : f.id === 'Missing'
                                 ? 'text-rose-300 hover:bg-rose-500/10'
-                                : 'text-muted hover:bg-white/5 hover:text-foreground'
+                                : f.id === 'Duplicate'
+                                  ? 'text-orange-300 hover:bg-orange-500/10'
+                                  : 'text-muted hover:bg-white/5 hover:text-foreground'
                         }`}
                       >
                         <span>{f.label}</span>
@@ -11377,6 +11445,35 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                 });
                 Object.values(youtubeItems || {}).forEach((list: any) => {
                   if (Array.isArray(list)) list.forEach(addRow);
+                });
+                return set;
+              })()}
+              singleAddedKeys={(() => {
+                const set = new Set<string>();
+                const addSingleRow = (row: any) => {
+                  if (!row) return;
+                  const uKey = String(row.uniqueKey || row.id || '').trim().toLowerCase();
+                  if (uKey.includes('merge-')) return;
+                  const nameLines = String(row.name || '')
+                    .split(/\r?\n/)
+                    .map((l: string) => l.trim().replace(/^\[يوتيوب\]\s*/i, '').trim())
+                    .filter(Boolean);
+                  if (nameLines.length !== 1) return;
+                  set.add(nameLines[0].toLowerCase());
+                  if (uKey) {
+                    const noTgm = uKey.replace(/^tgm-/, '');
+                    const baseNoTs = noTgm.replace(/-\d{10,}$/, '');
+                    set.add(baseNoTs);
+                    set.add(baseNoTs.replace(/^yt-op27-/, ''));
+                  }
+                };
+                (tagmeDbRows || []).forEach(addSingleRow);
+                (tagmeTransfers || []).forEach(addSingleRow);
+                Object.values(stageDbByGid || {}).forEach((list: any) => {
+                  if (Array.isArray(list)) list.forEach(addSingleRow);
+                });
+                Object.values(youtubeItems || {}).forEach((list: any) => {
+                  if (Array.isArray(list)) list.forEach(addSingleRow);
                 });
                 return set;
               })()}
@@ -12344,7 +12441,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                           const candidates = [key, item.uniqueKey, item.id, item.name].filter(Boolean).map(c => String(c).trim().toLowerCase().replace(/^tgm-/, ''));
                           return candidates.some(c => c === ck || c.includes(ck) || ck.includes(c));
                         }) || (item.editor && item.editor.toLowerCase() === profile?.name?.toLowerCase());
-                        return <TagmeRow key={item.uniqueKey || item.id || key || idx} showPostpone={isMarag3atMode} onTogglePostpone={(k: string, v: boolean) => updateTagme3atDbField(k, 'postponed', v)} onToggleIntro={(k: string, v: boolean) => updateTagme3atDbField(k, 'intro', v)} onUpdateIntroDate={(k: string, v: string) => updateTagme3atDbField(k, 'introDate', v)} item={item} index={idx} isSimple={tagmeViewMode === 'SIMPLE'} onUpdateEditor={handleUpdateEditor} editorsList={editorsList} onUpdateEditorNotes={handleUpdateEditorNotes} onUpdateMarketingNotes={handleUpdateMarketingNotes} opSheetsList={opSheetsList} branchesList={branchesList} onUpdateOpSheet={handleUpdateOpSheet} onUpdateBranch={handleUpdateBranch} onUpdateDate={handleUpdateDate} isGlowing={isGlowing} liveData={liveData} canRaisePriority={canRaisePriority || isItemPri} priorityLimit={tabLimit} onStatusChange={handleStatusChange} isSubscribed={isSubscribed} onToggleSubscribe={() => toggleSubscribe(item.uniqueKey || key)} priorityOverride={isItemPri} statusOverride={taskStatuses[key] || taskStatuses[item.uniqueKey] || taskStatuses[item.id] || (item.done !== undefined || item.cancel !== undefined || item.missingDetails !== undefined || item.missing_details !== undefined ? { done: item.done === true, cancel: item.cancel === true || item.missingDetails === true || item.missing_details === true, missingDetails: item.missingDetails === true || item.missing_details === true || item.cancel === true } : undefined)} onUpdateThumbnailLink={handleUpdateThumbnailLink} onUpdateTime={handleUpdateTime} onUpdateYoutubeLink={handleUpdateYoutubeLink} onUpdateUploaded={handleUpdateUploaded} onShowPriorityLimitModal={(limit: number) => setPriorityLimitModal({ isOpen: true, limit })} />;
+                        return <TagmeRow key={item.uniqueKey || item.id || key || idx} duplicateCount={duplicateNameCounts.get(String(item.name || '').trim().toLowerCase()) || 1} showPostpone={isMarag3atMode} onTogglePostpone={(k: string, v: boolean) => updateTagme3atDbField(k, 'postponed', v)} onToggleIntro={(k: string, v: boolean) => updateTagme3atDbField(k, 'intro', v)} onUpdateIntroDate={(k: string, v: string) => updateTagme3atDbField(k, 'introDate', v)} item={item} index={idx} isSimple={tagmeViewMode === 'SIMPLE'} onUpdateEditor={handleUpdateEditor} editorsList={editorsList} onUpdateEditorNotes={handleUpdateEditorNotes} onUpdateMarketingNotes={handleUpdateMarketingNotes} opSheetsList={opSheetsList} branchesList={branchesList} onUpdateOpSheet={handleUpdateOpSheet} onUpdateBranch={handleUpdateBranch} onUpdateDate={handleUpdateDate} isGlowing={isGlowing} liveData={liveData} canRaisePriority={canRaisePriority || isItemPri} priorityLimit={tabLimit} onStatusChange={handleStatusChange} isSubscribed={isSubscribed} onToggleSubscribe={() => toggleSubscribe(item.uniqueKey || key)} priorityOverride={isItemPri} statusOverride={taskStatuses[key] || taskStatuses[item.uniqueKey] || taskStatuses[item.id] || (item.done !== undefined || item.cancel !== undefined || item.missingDetails !== undefined || item.missing_details !== undefined ? { done: item.done === true, cancel: item.cancel === true || item.missingDetails === true || item.missing_details === true, missingDetails: item.missingDetails === true || item.missing_details === true || item.cancel === true } : undefined)} onUpdateThumbnailLink={handleUpdateThumbnailLink} onUpdateTime={handleUpdateTime} onUpdateYoutubeLink={handleUpdateYoutubeLink} onUpdateUploaded={handleUpdateUploaded} onShowPriorityLimitModal={(limit: number) => setPriorityLimitModal({ isOpen: true, limit })} />;
                       }
                       if (activeGid === '0') {
                         const isSubscribed = Boolean(

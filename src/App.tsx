@@ -7866,8 +7866,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
 
   const tagmeStatusCounts = useMemo(() => {
-    if (!isTagme3at || !Array.isArray(combinedData)) return { All: 0, Pending: 0, Done: 0, Unassigned: 0, Missing: 0, Duplicate: 0 };
-    let all = 0, pending = 0, done = 0, unassigned = 0, missing = 0, duplicate = 0;
+    if (!isTagme3at || !Array.isArray(combinedData)) return { All: 0, Pending: 0, Done: 0, Unassigned: 0, Missing: 0, Duplicate: 0, Priority: 0, Postponed: 0 };
+    let all = 0, pending = 0, done = 0, unassigned = 0, missing = 0, duplicate = 0, priority = 0, postponed = 0;
 
     combinedData.forEach((item: any) => {
       all++;
@@ -7875,10 +7875,16 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       const stOverride = taskStatuses?.[itemKey] || taskStatuses?.[item.uniqueKey] || taskStatuses?.[item.id];
       const isDone = stOverride?.done !== undefined ? Boolean(stOverride.done) : (item.done === true || item.done === 'TRUE' || String(item.done) === 'true');
       const isMissing = stOverride?.missingDetails !== undefined ? Boolean(stOverride.missingDetails) : (item.missingDetails === true || item.missing_details === true || item.cancel === true || String(item.cancel) === 'true');
+      const isPostponed = item.postponed === true || String(item.postponed) === 'true';
+      const isPri = !isDemo
+        ? (item.priority === true || item.priority === 'TRUE' || String(item.priority) === 'true' || taskPriorities?.[itemKey] === true || taskPriorities?.[item.uniqueKey] === true)
+        : (taskPriorities?.[itemKey] !== undefined ? taskPriorities?.[itemKey] === true : item.priority === true);
       const isAssigned = isAssignedEditor(item.editor);
       const normName = String(item?.name || '').trim().toLowerCase();
       if (normName && (duplicateNameCounts.get(normName) || 0) > 1) duplicate++;
 
+      if (isPri) priority++;
+      if (isPostponed) postponed++;
       if (isMissing) missing++;
       if (isDone) {
         done++;
@@ -7890,13 +7896,13 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       }
     });
 
-    return { All: all, Pending: pending, Done: done, Unassigned: unassigned, Missing: missing, Duplicate: duplicate };
-  }, [isTagme3at, combinedData, taskStatuses, duplicateNameCounts]);
+    return { All: all, Pending: pending, Done: done, Unassigned: unassigned, Missing: missing, Duplicate: duplicate, Priority: priority, Postponed: postponed };
+  }, [isTagme3at, combinedData, taskStatuses, taskPriorities, duplicateNameCounts, isDemo]);
 
   const reelsStatusCounts = useMemo(() => {
-    if (!isReelsStage) return { All: 0, Done: 0, Edit: 0, Missing: 0, Canceled: 0, Filmed: 0, Pending: 0, Unassigned: 0 };
+    if (!isReelsStage) return { All: 0, Done: 0, Edit: 0, Priority: 0, Missing: 0, Canceled: 0, Filmed: 0, Pending: 0, Unassigned: 0 };
     
-    let all = 0, done = 0, edit = 0, missing = 0, canceled = 0, filmed = 0, pending = 0, unassigned = 0;
+    let all = 0, done = 0, edit = 0, priority = 0, missing = 0, canceled = 0, filmed = 0, pending = 0, unassigned = 0;
 
     combinedData.forEach((item: any) => {
       const searchVal = searchQuery.trim().toLowerCase();
@@ -8049,6 +8055,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       all++;
       const isDone = item.done === true || item.done === 'TRUE' || String(item.done).toLowerCase() === 'true';
       const isEditChecked = item.editCheck === true || item.edit_check === true || String(item.editCheck).toLowerCase() === 'true' || String(item.edit_check).toLowerCase() === 'true';
+      const isPriority = item.priority === true || item.priority === 'TRUE' || String(item.priority).toLowerCase() === 'true';
       const isProblem = activeGid === '0' && (item.problem === true || item.problem === 'TRUE' || String(item.problem).toLowerCase() === 'true');
       const isMissing = item.missingDetails === true || item.missingDetails === 'TRUE' || String(item.missingDetails).toLowerCase() === 'true' || isProblem;
       const isCanceled = item.canceled === true || item.canceled === 'TRUE' || String(item.canceled).toLowerCase() === 'true';
@@ -8056,6 +8063,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
       if (isDone) done++;
       if (isEditChecked && !isCanceled) edit++;
+      if (isPriority && !isCanceled) priority++;
       if (!isDone && !isCanceled && isMissing) missing++;
       if (isCanceled) canceled++;
       if (isFilmed) filmed++;
@@ -8068,7 +8076,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       if (!isDone && !isCanceled && !isMissing && isUnassigned) unassigned++;
     });
 
-    return { All: all, Done: done, Edit: edit, Missing: missing, Canceled: canceled, Filmed: filmed, Pending: pending, Unassigned: unassigned };
+    return { All: all, Done: done, Edit: edit, Priority: priority, Missing: missing, Canceled: canceled, Filmed: filmed, Pending: pending, Unassigned: unassigned };
   }, [combinedData, isReelsStage, activeGid, searchQuery, isMyTasksOnly, currentUserName, colFilters]);
 
   const filteredData = useMemo(() => {
@@ -8172,11 +8180,17 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         const stOverride = taskStatuses?.[itemKey] || taskStatuses?.[item.uniqueKey] || taskStatuses?.[item.id];
         const isDone = stOverride?.done !== undefined ? Boolean(stOverride.done) : (item.done === true || item.done === 'TRUE' || String(item.done) === 'true');
         const isMissing = stOverride?.missingDetails !== undefined ? Boolean(stOverride.missingDetails) : (item.missingDetails === true || item.missing_details === true || item.cancel === true || String(item.cancel) === 'true');
+        const isPostponed = item.postponed === true || String(item.postponed) === 'true';
+        const isPri = !isDemo
+          ? (item.priority === true || item.priority === 'TRUE' || String(item.priority) === 'true' || taskPriorities?.[itemKey] === true || taskPriorities?.[item.uniqueKey] === true)
+          : (taskPriorities?.[itemKey] !== undefined ? taskPriorities?.[itemKey] === true : item.priority === true);
         const isAssigned = isAssignedEditor(item.editor);
 
         if (statusFilter === 'Done' && !isDone) return false;
         if (statusFilter === 'Pending' && isDone) return false;
         if (statusFilter === 'Missing' && !isMissing) return false;
+        if (statusFilter === 'Priority' && !isPri) return false;
+        if (statusFilter === 'Postponed' && !isPostponed) return false;
         if (statusFilter === 'Unassigned') {
           if (isDone || isMissing || isAssigned) return false;
         }
@@ -8189,6 +8203,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       if (isReelsStage && statusFilter !== 'All') {
         const isDone = item.done === true || item.done === 'TRUE' || String(item.done).toLowerCase() === 'true';
         const isEditChecked = item.editCheck === true || item.edit_check === true || String(item.editCheck).toLowerCase() === 'true' || String(item.edit_check).toLowerCase() === 'true';
+        const isPriority = item.priority === true || item.priority === 'TRUE' || String(item.priority).toLowerCase() === 'true';
         const isProblem = activeGid === '0' && (item.problem === true || item.problem === 'TRUE' || String(item.problem).toLowerCase() === 'true');
         const isMissing = item.missingDetails === true || item.missingDetails === 'TRUE' || String(item.missingDetails).toLowerCase() === 'true' || isProblem;
         const isCanceled = item.canceled === true || item.canceled === 'TRUE' || String(item.canceled).toLowerCase() === 'true';
@@ -8196,6 +8211,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
         if (statusFilter === 'Done' && !isDone) return false;
         if (statusFilter === 'Edit' && (!isEditChecked || isCanceled)) return false;
+        if (statusFilter === 'Priority' && (!isPriority || isCanceled)) return false;
         if (statusFilter === 'Missing' && (isDone || isCanceled || !isMissing)) return false;
         if (statusFilter === 'Canceled' && !isCanceled) return false;
         if (statusFilter === 'Filmed' && !isFilmed) return false;
@@ -10771,7 +10787,11 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                   {[
                     { id: 'All', label: 'ALL' },
                     { id: 'Pending', label: 'PENDING' },
+                    { id: 'Priority', label: 'أولوية ⚡' },
                     { id: 'Missing', label: 'تفاصيل ناقصة ⚠️' },
+                    ...(isMarag3atMode || tagmeStatusCounts.Postponed > 0
+                      ? [{ id: 'Postponed', label: 'Postponed 🕒' }]
+                      : []),
                     { id: 'Unassigned', label: 'بدون مونتير 👤' },
                     ...(isMarag3atMode || tagmeStatusCounts.Duplicate > 0
                       ? [{ id: 'Duplicate', label: 'متكرر ⚠️' }]
@@ -10791,14 +10811,22 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                                 ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/30 ring-2 ring-rose-400/50'
                                 : f.id === 'Duplicate'
                                   ? 'bg-orange-600 text-white shadow-lg shadow-orange-600/30 ring-2 ring-orange-400/50'
-                                  : 'bg-primary text-white shadow-lg shadow-primary/30'
+                                  : f.id === 'Priority'
+                                    ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/30 ring-2 ring-purple-400/50'
+                                    : f.id === 'Postponed'
+                                      ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30 ring-2 ring-amber-400/50'
+                                      : 'bg-primary text-white shadow-lg shadow-primary/30'
                             : f.id === 'Unassigned'
                               ? 'text-amber-300 hover:bg-amber-500/10'
                               : f.id === 'Missing'
                                 ? 'text-rose-300 hover:bg-rose-500/10'
                                 : f.id === 'Duplicate'
                                   ? 'text-orange-300 hover:bg-orange-500/10'
-                                  : 'text-muted hover:bg-white/5 hover:text-foreground'
+                                  : f.id === 'Priority'
+                                    ? 'text-purple-300 hover:bg-purple-500/10'
+                                    : f.id === 'Postponed'
+                                      ? 'text-amber-300 hover:bg-amber-500/10'
+                                      : 'text-muted hover:bg-white/5 hover:text-foreground'
                         }`}
                       >
                         <span>{f.label}</span>
@@ -10887,6 +10915,9 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                     { id: 'All', label: 'الكل' },
                     { id: 'Done', label: 'DONE ✅' },
                     ...(activeGid === '1939073164' ? [{ id: 'Edit', label: 'EDIT ✏️' }] : []),
+                    ...(activeGid === '1939073164' || activeGid === '1436746012'
+                      ? [{ id: 'Priority', label: 'أولوية ⚡' }]
+                      : []),
                     { id: 'Missing', label: 'تفاصيل ناقصة ⚠️' },
                     { id: 'Canceled', label: 'Cancel ❌' },
                     { id: 'Filmed', label: 'اتصور 🎬' },
@@ -10904,6 +10935,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                           statusFilter === f.id
                             ? f.id === 'Done' ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20'
                               : f.id === 'Edit' ? 'bg-blue-500 text-white shadow-md shadow-blue-500/30'
+                              : f.id === 'Priority' ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30 ring-2 ring-purple-400/50'
                               : f.id === 'Missing' ? 'bg-amber-500 text-white shadow-md shadow-amber-500/20'
                               : f.id === 'Canceled' ? 'bg-rose-500 text-white shadow-md shadow-rose-500/20'
                               : f.id === 'Filmed' ? 'bg-cyan-500 text-white shadow-md shadow-cyan-500/20'
@@ -10912,7 +10944,9 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                               : 'bg-primary text-white shadow-md shadow-primary/30'
                             : f.id === 'Edit'
                               ? 'bg-blue-500/10 text-blue-300 border border-blue-500/25 hover:bg-blue-500/20 hover:text-blue-200'
-                              : 'bg-white/5 text-muted border border-white/10 hover:bg-white/10 hover:text-white'
+                              : f.id === 'Priority'
+                                ? 'bg-purple-500/10 text-purple-300 border border-purple-500/30 hover:bg-purple-500/20 hover:text-white'
+                                : 'bg-white/5 text-muted border border-white/10 hover:bg-white/10 hover:text-white'
                         }`}
                       >
                         <span>{f.label}</span>

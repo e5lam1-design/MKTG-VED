@@ -843,6 +843,9 @@ export const ColFilter = React.memo(({ colKey, label }: { colKey: string; label:
     if (colKey === 'done') {
       return ['Done', 'Not Done'];
     }
+    if (colKey === 'postponed') {
+      return ['Postponed', 'غير مؤجل'];
+    }
     const source = Array.isArray(combinedData) && combinedData.length > 0 ? combinedData : liveData;
     let rawValues = source
       .map(i => String(i[colKey] || '').trim())

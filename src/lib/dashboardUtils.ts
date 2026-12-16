@@ -281,6 +281,14 @@ export const getChipColor = (val: string) => {
     return { bg: 'bg-amber-500/15 shadow-[0_0_10px_rgba(245,158,11,0.15)]', text: 'text-amber-300 font-extrabold', border: 'border-amber-500/30', dot: '#f59e0b' };
   }
 
+  // Postponed Status
+  if (lower === 'postponed') {
+    return { bg: 'bg-orange-500/20 shadow-[0_0_10px_rgba(249,115,22,0.2)]', text: 'text-orange-300 font-extrabold', border: 'border-orange-500/40', dot: '#fb923c' };
+  }
+  if (lower === 'غير مؤجل' || lower === 'not postponed') {
+    return { bg: 'bg-slate-500/15', text: 'text-slate-300 font-extrabold', border: 'border-slate-500/30', dot: '#94a3b8' };
+  }
+
   // Dates
   if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(raw) || /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
     return { bg: 'bg-emerald-950/40', text: 'text-emerald-300 font-mono font-bold', border: 'border-emerald-500/30', dot: '#10b981' };

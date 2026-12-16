@@ -7890,7 +7890,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         done++;
       } else {
         pending++;
-        if (!isMissing && !isAssigned) {
+        if (!isMissing && !isPostponed && !isAssigned) {
           unassigned++;
         }
       }
@@ -8192,7 +8192,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         if (statusFilter === 'Priority' && !isPri) return false;
         if (statusFilter === 'Postponed' && !isPostponed) return false;
         if (statusFilter === 'Unassigned') {
-          if (isDone || isMissing || isAssigned) return false;
+          if (isDone || isMissing || isPostponed || isAssigned) return false;
         }
         if (statusFilter === 'Duplicate') {
           const normName = String(item?.name || '').trim().toLowerCase();
@@ -8256,6 +8256,10 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
             const isItemDone = item.done === true || item.done === 'TRUE' || String(item.done).toLowerCase() === 'true';
             if ((val === 'Done' || val === 'TRUE' || val === 'تم') && !isItemDone) return false;
             if ((val === 'Not Done' || val === 'FALSE' || val === 'Pending' || val === 'غير مكتمل') && isItemDone) return false;
+          } else if (key === 'postponed') {
+            const isPost = item.postponed === true || String(item.postponed).toLowerCase() === 'true';
+            if (val === 'Postponed' && !isPost) return false;
+            if ((val === 'غير مؤجل' || val === 'Not Postponed') && isPost) return false;
           } else if (key === 'check1') {
             const itemKey = 'tgm-' + (item.uniqueKey || generateKey(item));
             const isTagmeChecked = item.isTagme3a === true || item.check1 === true || String(item.check1).toLowerCase() === 'true' || (tagmeTransfers || []).some((i: any) => i.uniqueKey === itemKey);
@@ -8468,7 +8472,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           <th className={`${isSimple ? 'px-2.5' : 'px-3'} py-4 text-center th-style`}>Status</th>
           {!isSimple && <th className="px-3 py-4 text-center th-style">Editor Notes</th>}
           <th className={`${isSimple ? 'px-3' : 'px-8'} py-4 text-center th-style text-purple-400 font-bold`} id="tour-priority-col">Priority</th>
-          {isMarag3atMode && <th className={`${isSimple ? 'px-2.5' : 'px-6'} py-4 text-center th-style text-orange-400 font-bold`}>Postponed</th>}
+          {isMarag3atMode && <th className={`${isSimple ? 'px-2.5' : 'px-6'} py-4 text-center th-style text-orange-400 font-bold`}><ColFilter colKey="postponed" label="Postponed" /></th>}
           {isMarag3atMode && <th className={`${isSimple ? 'px-2.5' : 'px-6'} py-4 text-center th-style text-sky-400 font-bold`}>Intro</th>}
           {isMarag3atMode && <th className={`${isSimple ? 'px-3' : 'px-4'} py-4 text-center th-style text-sky-300 font-bold whitespace-nowrap`}>تاريخ تصوير Intro</th>}
           {isMarag3atMode && <th className={`${isSimple ? 'px-3' : 'px-4'} py-4 text-center th-style text-purple-400 font-bold`}>time</th>}

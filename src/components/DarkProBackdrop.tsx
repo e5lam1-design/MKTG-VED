@@ -178,7 +178,7 @@ export const DarkProBackdrop: React.FC = () => {
           className="absolute -top-[18%] left-[6%] w-[72vw] h-[52vh] rounded-full dp-aura-primary"
           style={{
             background:
-              'radial-gradient(ellipse 68% 62% at 50% 48%, rgba(139, 92, 246, 0.25) 0%, rgba(168, 85, 247, 0.15) 42%, rgba(124, 58, 237, 0.06) 72%, transparent 100%)',
+              'radial-gradient(ellipse 68% 62% at 50% 48%, rgba(139, 92, 246, 0.13) 0%, rgba(168, 85, 247, 0.075) 42%, rgba(124, 58, 237, 0.03) 72%, transparent 100%)',
             filter: 'blur(64px)',
           }}
         />
@@ -188,7 +188,7 @@ export const DarkProBackdrop: React.FC = () => {
           className="absolute top-[18%] -left-[8%] w-[34vw] h-[64vh] rounded-full dp-aura-secondary"
           style={{
             background:
-              'radial-gradient(ellipse 64% 64% at 48% 50%, rgba(139, 92, 246, 0.23) 0%, rgba(168, 85, 247, 0.13) 46%, rgba(124, 58, 237, 0.04) 76%, transparent 100%)',
+              'radial-gradient(ellipse 64% 64% at 48% 50%, rgba(139, 92, 246, 0.12) 0%, rgba(168, 85, 247, 0.065) 46%, rgba(124, 58, 237, 0.02) 76%, transparent 100%)',
             filter: 'blur(68px)',
           }}
         />
@@ -198,7 +198,7 @@ export const DarkProBackdrop: React.FC = () => {
           className="absolute top-[2%] -right-[12%] w-[46vw] h-[62vh] rounded-full dp-aura-secondary"
           style={{
             background:
-              'radial-gradient(ellipse 64% 66% at 52% 48%, rgba(124, 58, 237, 0.21) 0%, rgba(168, 85, 247, 0.11) 48%, rgba(99, 102, 241, 0.05) 76%, transparent 100%)',
+              'radial-gradient(ellipse 64% 66% at 52% 48%, rgba(124, 58, 237, 0.11) 0%, rgba(168, 85, 247, 0.055) 48%, rgba(99, 102, 241, 0.025) 76%, transparent 100%)',
             filter: 'blur(72px)',
           }}
         />
@@ -208,7 +208,7 @@ export const DarkProBackdrop: React.FC = () => {
           className="absolute -bottom-[16%] -left-[8%] w-[46vw] h-[44vh] rounded-full dp-aura-drift"
           style={{
             background:
-              'radial-gradient(ellipse 66% 62% at 46% 54%, rgba(139, 92, 246, 0.17) 0%, rgba(168, 85, 247, 0.09) 48%, rgba(99, 102, 241, 0.04) 78%, transparent 100%)',
+              'radial-gradient(ellipse 66% 62% at 46% 54%, rgba(139, 92, 246, 0.085) 0%, rgba(168, 85, 247, 0.045) 48%, rgba(99, 102, 241, 0.02) 78%, transparent 100%)',
             filter: 'blur(68px)',
           }}
         />
@@ -218,7 +218,7 @@ export const DarkProBackdrop: React.FC = () => {
           className="absolute top-[16%] left-[26%] w-[48vw] h-[36vh] rounded-full dp-aura-veil"
           style={{
             background:
-              'radial-gradient(ellipse 70% 60% at 50% 50%, rgba(168, 85, 247, 0.1) 0%, rgba(139, 92, 246, 0.05) 55%, transparent 100%)',
+              'radial-gradient(ellipse 70% 60% at 50% 50%, rgba(168, 85, 247, 0.045) 0%, rgba(139, 92, 246, 0.022) 55%, transparent 100%)',
             filter: 'blur(78px)',
           }}
         />

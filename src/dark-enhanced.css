@@ -9,7 +9,7 @@
    1. DESIGN TOKENS
    ---------------------------------------------------------------------------- */
 html.dark-pro:not(.light-mode) {
-  --background: #04060c;
+  --background: #010205;
   --foreground: #f8fafc;
   --primary: #6366f1;
   --primary-bright: #a5b4fc;
@@ -20,7 +20,7 @@ html.dark-pro:not(.light-mode) {
   --dropdown-bg: #0b1120;
 
   /* Extended Obsidian Studio tokens */
-  --dp-canvas: #04060c;
+  --dp-canvas: #010205;
   --dp-obsidian: rgba(14, 21, 38, 0.76);
   --dp-obsidian-deep: rgba(9, 14, 28, 0.88);
   --dp-specular: rgba(255, 255, 255, 0.09);
@@ -87,13 +87,13 @@ html.dark-pro:not(.light-mode) {
    ---------------------------------------------------------------------------- */
 html.dark-pro:not(.light-mode),
 html.dark-pro:not(.light-mode) body {
-  background-color: #04060c !important;
+  background-color: #010205 !important;
   color: #f8fafc;
   background-image:
-    radial-gradient(ellipse 72% 52% at 10% -6%, rgba(99, 102, 241, 0.14) 0%, transparent 62%),
-    radial-gradient(ellipse 58% 46% at 92% 8%, rgba(139, 92, 246, 0.11) 0%, transparent 60%),
-    radial-gradient(ellipse 62% 50% at 82% 102%, rgba(34, 211, 238, 0.065) 0%, transparent 62%),
-    radial-gradient(ellipse 55% 40% at 18% 96%, rgba(79, 70, 229, 0.09) 0%, transparent 60%) !important;
+    radial-gradient(ellipse 72% 52% at 10% -6%, rgba(99, 102, 241, 0.06) 0%, transparent 62%),
+    radial-gradient(ellipse 58% 46% at 92% 8%, rgba(139, 92, 246, 0.05) 0%, transparent 60%),
+    radial-gradient(ellipse 62% 50% at 82% 102%, rgba(34, 211, 238, 0.03) 0%, transparent 62%),
+    radial-gradient(ellipse 55% 40% at 18% 96%, rgba(79, 70, 229, 0.04) 0%, transparent 60%) !important;
   background-attachment: fixed !important;
 }
 
@@ -105,9 +105,9 @@ html.dark-pro:not(.light-mode) body::before {
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(circle at 22% 16%, rgba(99, 102, 241, 0.09) 0%, transparent 40%),
-    radial-gradient(circle at 78% 24%, rgba(168, 85, 247, 0.075) 0%, transparent 38%),
-    radial-gradient(circle at 64% 82%, rgba(34, 211, 238, 0.045) 0%, transparent 42%);
+    radial-gradient(circle at 22% 16%, rgba(99, 102, 241, 0.04) 0%, transparent 40%),
+    radial-gradient(circle at 78% 24%, rgba(168, 85, 247, 0.035) 0%, transparent 38%),
+    radial-gradient(circle at 64% 82%, rgba(34, 211, 238, 0.02) 0%, transparent 42%);
   animation: darkpro-aurora-drift 18s ease-in-out infinite;
   will-change: transform, opacity;
 }

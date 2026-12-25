@@ -3,7 +3,7 @@ const DEFAULT_DEDUP_WINDOW_MS = 2500;
 const MAX_SEEN_ALERTS = 200;
 const RESUME_PLAY_WINDOW_MS = 1500;
 
-type SoundKind = 'priority' | 'done';
+type SoundKind = 'priority' | 'done' | 've_added';
 
 function resolveSoundUrl(filename: string): string {
   try {
@@ -21,6 +21,7 @@ function resolveSoundUrl(filename: string): string {
 const SOUND_URLS: Record<SoundKind, string> = {
   priority: resolveSoundUrl('priority.mp3'),
   done: resolveSoundUrl('done.mp3'),
+  ve_added: resolveSoundUrl('ve_added.mp3'),
 };
 
 let sharedAudioContext: AudioContext | null = null;
@@ -54,6 +55,11 @@ const DONE_ALERT_NOTES: readonly ChimeNote[] = [
   { freq: 659.25, offsetSec: 0.07, durationSec: 0.18, sineGain: 0.15, triangleGain: 0.035 }, // E5
   { freq: 783.99, offsetSec: 0.14, durationSec: 0.2, sineGain: 0.16, triangleGain: 0.04 }, // G5
   { freq: 1046.5, offsetSec: 0.21, durationSec: 0.24, sineGain: 0.18, triangleGain: 0.045 }, // C6
+];
+
+const VE_ADDED_ALERT_NOTES: readonly ChimeNote[] = [
+  { freq: 587.33, offsetSec: 0.0, durationSec: 0.16, sineGain: 0.15, triangleGain: 0.04 }, // D5
+  { freq: 880.0, offsetSec: 0.09, durationSec: 0.22, sineGain: 0.17, triangleGain: 0.05 }, // A5
 ];
 
 function getAudioContextConstructor(): typeof AudioContext | null {
@@ -137,9 +143,11 @@ function warmPreloadSounds(ctx?: AudioContext | null): void {
   if (ctx) {
     void ensureDecodedBuffer(ctx, 'priority');
     void ensureDecodedBuffer(ctx, 'done');
+    void ensureDecodedBuffer(ctx, 've_added');
   } else {
     void fetchSoundBytes('priority');
     void fetchSoundBytes('done');
+    void fetchSoundBytes('ve_added');
   }
 }
 
@@ -270,7 +278,12 @@ function scheduleOscillatorVoice(
 }
 
 function scheduleSynthChime(ctx: AudioContext, kind: SoundKind): void {
-  const notes = kind === 'priority' ? PRIORITY_ALERT_NOTES : DONE_ALERT_NOTES;
+  const notes =
+    kind === 'priority'
+      ? PRIORITY_ALERT_NOTES
+      : kind === 've_added'
+      ? VE_ADDED_ALERT_NOTES
+      : DONE_ALERT_NOTES;
   const masterVolume = kind === 'priority' ? 0.85 : 0.8;
   const baseTime = ctx.currentTime + 0.01;
   const masterGain = ctx.createGain();
@@ -390,4 +403,11 @@ export function playPriorityAlertSound(force = false): boolean {
  */
 export function playDoneAlertSound(force = false): boolean {
   return playSound('done', force);
+}
+
+/**
+ * Plays `/sounds/ve_added.mp3` when a reel is transferred from Shooting to VE.
+ */
+export function playVeAddedAlertSound(force = false): boolean {
+  return playSound('ve_added', force);
 }

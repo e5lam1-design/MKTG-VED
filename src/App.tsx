@@ -68,6 +68,7 @@ import {
   shouldPlayAlertOnce,
   playPriorityAlertSound,
   playDoneAlertSound,
+  playVeAddedAlertSound,
 } from './lib/soundAlert';
 import { useGoogleSheets } from './hooks/useGoogleSheets';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -3519,6 +3520,26 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       });
     });
 
+    globalCh.on('broadcast', { event: 'reels_ve_added_alert' }, ({ payload }: any) => {
+      if (!payload?.alertId) return;
+      const alertId = String(payload.alertId);
+      if (!shouldPlayAlertOnce(alertId)) return;
+      playVeAddedAlertSound();
+      const codeStr = String(payload.code || '').trim();
+      const byStr = String(payload.by || 'مستخدم').trim();
+      const titleStr = String(payload.title || codeStr).trim();
+      toast.info(`🎬 ريل جديد وصل شيت VE! ${codeStr || titleStr} (بواسطة ${byStr})`);
+      pushNotification({
+        id: alertId,
+        taskName: codeStr || titleStr,
+        message: `🎬 ريل جديد اترحّل لشيت VE! ${codeStr} (بواسطة ${byStr})`,
+        type: 'info',
+        from: byStr,
+        at: Date.now(),
+        read: false,
+      });
+    });
+
     globalCh.on('broadcast', { event: 'update' }, ({ payload }: any) => {
       const { itemKey, taskName, message, type, from, field, dict, altKeys, updatedItem } = payload;
       if (!from || from.toLowerCase() === profile.name.toLowerCase()) return;
@@ -5827,6 +5848,24 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
           toast.success("تم نقل ومزامنة الريل تلقائياً إلى شيت VE! 🎬");
           notifyCoreCountsChanged(['1939073164']);
+
+          // Play VE-added sound alert locally + broadcast to all connected dashboards
+          const veAlertId = `ve_added_${targetCode}_${Date.now()}`;
+          if (shouldPlayAlertOnce(veAlertId)) {
+            playVeAddedAlertSound();
+          }
+          if (globalChannelRef.current) {
+            globalChannelRef.current.send({
+              type: 'broadcast',
+              event: 'reels_ve_added_alert',
+              payload: {
+                alertId: veAlertId,
+                code: targetCode,
+                title: item.script || item.extraName || item.extra_name || targetCode,
+                by: profile?.name || 'مستخدم',
+              },
+            });
+          }
 
           // Immediately update VE in local memory state so switching to VE shows it without delay!
           setReelsDbByGid(prev => {

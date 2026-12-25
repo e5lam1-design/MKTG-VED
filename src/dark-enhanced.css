@@ -697,6 +697,27 @@ html.dark-pro:not(.light-mode) main button:is(.rounded-xl, .rounded-2xl, .rounde
     0 12px 30px -10px rgba(139, 92, 246, 0.72) !important;
 }
 
+/* Clear active tab stroke so the currently selected sidebar tab always stands out */
+html.dark-pro:not(.light-mode) aside nav button:is(.rounded-xl, .rounded-2xl).font-black[class*="scale-[1.03]"]:not(.toggle-track-off):not(.kintsugi-theme-option):not(.sidebar-glow):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-primary"]):not([class*="bg-amber-"]):not(:has(.marag3at-swipe-beam)):not([style*="linear-gradient"]),
+html.dark-pro:not(.light-mode) aside nav button:is(.rounded-xl, .rounded-2xl).sidebar-active:not(.toggle-track-off):not(.kintsugi-theme-option):not(:has(.marag3at-swipe-beam)):not([style*="linear-gradient"]) {
+  border: 1.5px solid rgba(96, 165, 250, 0.88) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(191, 219, 254, 0.32),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.36),
+    0 0 0 1px rgba(96, 165, 250, 0.28),
+    0 0 22px -6px rgba(59, 130, 246, 0.58) !important;
+}
+
+html.dark-pro:not(.light-mode) aside nav button:is(.rounded-xl, .rounded-2xl).font-black[class*="scale-[1.03]"]:not(.toggle-track-off):not(.kintsugi-theme-option):not(.sidebar-glow):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-primary"]):not([class*="bg-amber-"]):has(.marag3at-swipe-beam),
+html.dark-pro:not(.light-mode) aside nav button:is(.rounded-xl, .rounded-2xl).font-black[class*="scale-[1.03]"]:not(.toggle-track-off):not(.kintsugi-theme-option):not(.sidebar-glow):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-primary"]):not([class*="bg-amber-"])[style*="linear-gradient"] {
+  border: 1.5px solid rgba(216, 180, 254, 0.92) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(243, 232, 255, 0.44),
+    inset 0 -1px 0 rgba(46, 16, 101, 0.46),
+    0 0 0 1px rgba(192, 132, 252, 0.36),
+    0 0 24px -6px rgba(168, 85, 247, 0.72) !important;
+}
+
 /* ----------------------------------------------------------------------------
    9. REDUCED MOTION ACCESSIBILITY
    ---------------------------------------------------------------------------- */

@@ -98,6 +98,28 @@ const FeedbackModal = React.lazy(() => import('./components/FeedbackModal').then
 const SystemGuideModal = React.lazy(() => import('./components/SystemGuideModal').then(m => ({ default: m.SystemGuideModal })));
 const InteractiveTour = React.lazy(() => import('./components/InteractiveTour').then(m => ({ default: m.InteractiveTour })));
 const GoogleSheetImportModal = React.lazy(() => import('./components/GoogleSheetImportModal').then(m => ({ default: m.GoogleSheetImportModal })));
+const KintsugiBackdrop = React.lazy(() => import('./components/KintsugiBackdrop').then(m => ({ default: m.KintsugiBackdrop })));
+const DarkProBackdrop = React.lazy(() => import('./components/DarkProBackdrop').then(m => ({ default: m.DarkProBackdrop })));
+
+type UiTheme = 'dark' | 'light' | 'kintsugi';
+
+const parseUiTheme = (raw: string | null): UiTheme | null => {
+  if (raw === 'dark' || raw === 'light' || raw === 'kintsugi') return raw;
+  return null;
+};
+
+const applyUiThemeToDom = (theme: UiTheme, isDarkPro: boolean) => {
+  if (typeof document === 'undefined') return;
+  const isLightBase = theme !== 'dark';
+  const isKintsugi = theme === 'kintsugi';
+  const useDarkPro = theme === 'dark' && isDarkPro;
+  document.documentElement.classList.toggle('light-mode', isLightBase);
+  document.body.classList.toggle('light-mode', isLightBase);
+  document.documentElement.classList.toggle('kintsugi-mode', isKintsugi);
+  document.body.classList.toggle('kintsugi-mode', isKintsugi);
+  document.documentElement.classList.toggle('dark-pro', useDarkPro);
+  document.body.classList.toggle('dark-pro', useDarkPro);
+};
 import { sortTasksByChunkAscending, sortMultiLineLessonName, sortCombinedFilingName } from './lib/chunkSort';
 import { supabase, PERMISSIONS, ROLE_LABELS, ROLE_COLORS, DEFAULT_ROLE_PERMISSIONS, setRuntimeRolePermissions } from './lib/supabase';
 import { notifyTaskCompleted, notifyTaskEditRequested, getUserTelegramChatId, notifyHardDriveRequest, notifyHardDriveDecision } from './lib/telegram';
@@ -4202,18 +4224,29 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     }
   });
 
-  const [lightMode, setLightMode] = useState<boolean>(() => {
+  const [darkEnhanced, setDarkEnhanced] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('dashboard_light_mode_v1') === 'true';
-      if (typeof document !== 'undefined') {
-        document.documentElement.classList.toggle('light-mode', saved);
-        document.body.classList.toggle('light-mode', saved);
-      }
-      return saved;
+      const saved = localStorage.getItem('dashboard_dark_pro_v1');
+      return saved === null ? true : saved === 'true';
     } catch {
-      return false;
+      return true;
     }
   });
+
+  const [uiTheme, setUiTheme] = useState<UiTheme>(() => {
+    try {
+      const savedTheme = parseUiTheme(localStorage.getItem('dashboard_ui_theme_v1'));
+      const initial: UiTheme =
+        savedTheme ?? (localStorage.getItem('dashboard_light_mode_v1') === 'true' ? 'light' : 'dark');
+      const savedDarkPro = localStorage.getItem('dashboard_dark_pro_v1');
+      const initialDarkPro = savedDarkPro === null ? true : savedDarkPro === 'true';
+      applyUiThemeToDom(initial, initialDarkPro);
+      return initial;
+    } catch {
+      return 'dark';
+    }
+  });
+  const lightMode = uiTheme !== 'dark';
 
   const [uiContrast, setUiContrast] = useState<number>(() => {
     try {
@@ -4235,13 +4268,38 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       return;
     }
     try {
-      const userLight = localStorage.getItem(`dashboard_light_mode_user_${profile.id}`);
-      if (userLight !== null) {
-        const parsed = userLight === 'true';
-        setLightMode(parsed);
-        localStorage.setItem('dashboard_light_mode_v1', String(parsed));
+      const userThemeKey = `dashboard_ui_theme_user_${profile.id}`;
+      const userLightKey = `dashboard_light_mode_user_${profile.id}`;
+      const savedUserTheme = parseUiTheme(localStorage.getItem(userThemeKey));
+      if (savedUserTheme) {
+        setUiTheme(savedUserTheme);
+        localStorage.setItem('dashboard_ui_theme_v1', savedUserTheme);
+        if (savedUserTheme === 'light' || savedUserTheme === 'dark') {
+          localStorage.setItem('dashboard_light_mode_v1', String(savedUserTheme === 'light'));
+        } else {
+          localStorage.setItem('dashboard_light_mode_v1', 'true');
+        }
       } else {
-        localStorage.setItem(`dashboard_light_mode_user_${profile.id}`, String(lightMode));
+        const legacyUserLight = localStorage.getItem(userLightKey);
+        if (legacyUserLight !== null) {
+          const migrated: UiTheme = legacyUserLight === 'true' ? 'light' : 'dark';
+          setUiTheme(migrated);
+          localStorage.setItem(userThemeKey, migrated);
+          localStorage.setItem('dashboard_ui_theme_v1', migrated);
+          localStorage.setItem('dashboard_light_mode_v1', String(migrated === 'light'));
+        } else {
+          localStorage.setItem(userThemeKey, uiTheme);
+          localStorage.setItem(userLightKey, String(uiTheme !== 'dark'));
+        }
+      }
+      const userDarkProKey = `dashboard_dark_pro_user_${profile.id}`;
+      const savedUserDarkPro = localStorage.getItem(userDarkProKey);
+      if (savedUserDarkPro !== null) {
+        const parsedDarkPro = savedUserDarkPro === 'true';
+        setDarkEnhanced(parsedDarkPro);
+        localStorage.setItem('dashboard_dark_pro_v1', String(parsedDarkPro));
+      } else {
+        localStorage.setItem(userDarkProKey, String(darkEnhanced));
       }
       const userColorful = localStorage.getItem(`dashboard_colorful_ui_user_${profile.id}`);
       if (userColorful !== null) {
@@ -4264,17 +4322,20 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     } catch {}
   }, [profile?.id]);
 
-  // Sync lightMode to DOM and localStorage
+  // Sync uiTheme & darkEnhanced to DOM and localStorage
   useEffect(() => {
     try {
-      document.documentElement.classList.toggle('light-mode', lightMode);
-      document.body.classList.toggle('light-mode', lightMode);
-      localStorage.setItem('dashboard_light_mode_v1', String(lightMode));
+      applyUiThemeToDom(uiTheme, darkEnhanced);
+      localStorage.setItem('dashboard_ui_theme_v1', uiTheme);
+      localStorage.setItem('dashboard_light_mode_v1', String(uiTheme !== 'dark'));
+      localStorage.setItem('dashboard_dark_pro_v1', String(darkEnhanced));
       if (profile?.id && syncedThemeUserRef.current === profile.id) {
-        localStorage.setItem(`dashboard_light_mode_user_${profile.id}`, String(lightMode));
+        localStorage.setItem(`dashboard_ui_theme_user_${profile.id}`, uiTheme);
+        localStorage.setItem(`dashboard_light_mode_user_${profile.id}`, String(uiTheme !== 'dark'));
+        localStorage.setItem(`dashboard_dark_pro_user_${profile.id}`, String(darkEnhanced));
       }
     } catch {}
-  }, [lightMode, profile?.id]);
+  }, [uiTheme, darkEnhanced, profile?.id]);
 
   // Sync colorfulTabs to localStorage
   useEffect(() => {
@@ -8908,6 +8969,18 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       }
     >
     <div className="flex min-h-screen bg-[#05070a] text-foreground selection:bg-primary/30">
+      {/* Kintsugi Porcelain & Gold animated backdrop (mounted lazily only in Kintsugi theme) */}
+      {uiTheme === 'kintsugi' && (
+        <React.Suspense fallback={null}>
+          <KintsugiBackdrop />
+        </React.Suspense>
+      )}
+      {/* Dark Pro Obsidian Prism Studio backdrop (mounted lazily only in Dark Pro, unmounts immediately in Classic Dark) */}
+      {uiTheme === 'dark' && darkEnhanced && (
+        <React.Suspense fallback={null}>
+          <DarkProBackdrop />
+        </React.Suspense>
+      )}
       {/* Floating Reopen Sidebar Button when Collapsed */}
       {isSidebarCollapsed && (
         <button
@@ -8942,7 +9015,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           </button>
         </div>
 
-        <nav className="flex flex-col gap-2 flex-1 overflow-y-auto pr-2 scrollbar-hide">
+        <nav className="flex flex-col gap-2 flex-1 overflow-y-auto pl-1.5 pr-2.5 scrollbar-hide">
           <div className="flex flex-col gap-2 mb-6">
             <div className="flex items-center justify-between px-4 py-2.5 bg-white/[0.03] border border-white/[0.05] rounded-2xl">
               <span className="text-[10px] font-black uppercase tracking-[0.2em] text-muted">🎨 Colorful UI</span>
@@ -8954,17 +9027,98 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               </button>
             </div>
 
-            <div className="flex items-center justify-between px-4 py-2.5 bg-white/[0.03] border border-white/[0.05] rounded-2xl">
-              <span className="text-[10px] font-black uppercase tracking-[0.2em] text-muted">
-                {lightMode ? '☀️ Light Mode' : '🌤️ Light Mode'}
-              </span>
-              <button
-                onClick={() => setLightMode(!lightMode)}
-                className={`w-11 h-6 rounded-full p-1 transition-colors duration-300 cursor-pointer ${lightMode ? 'bg-amber-500 shadow-lg shadow-amber-500/40' : 'bg-white/10 toggle-track-off'}`}
-                title={lightMode ? 'الوضع الفاتح مفعل (مريح للعين) - اضغط للتبديل للوضع الداكن' : 'تفعيل الوضع الفاتح المريح للعين (Light Mode)'}
+            <div className="flex flex-col gap-2 px-3.5 py-2.5 bg-white/[0.03] border border-white/[0.05] rounded-2xl">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[10px] font-black uppercase tracking-[0.18em] text-muted arabic-text">🎨 المظهر</span>
+                <span
+                  className={`text-[9px] tracking-wide transition-colors duration-300 ${
+                    uiTheme === 'kintsugi'
+                      ? 'font-black text-primary'
+                      : uiTheme === 'dark' && darkEnhanced
+                      ? 'font-black text-indigo-300'
+                      : 'font-bold text-muted/80'
+                  }`}
+                >
+                  {uiTheme === 'dark' ? (darkEnhanced ? 'Dark Pro' : 'Classic') : uiTheme === 'light' ? 'Light' : '金継ぎ'}
+                </span>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="اختيار مظهر الواجهة"
+                className="kintsugi-theme-switcher"
               >
-                <div className={`w-4 h-4 rounded-full bg-white toggle-knob transition-transform duration-300 ${lightMode ? 'translate-x-5' : 'translate-x-0'}`} />
-              </button>
+                {(
+                  [
+                    { id: 'dark' as const, icon: '🌙', label: 'Dark', title: 'الوضع الداكن (Dark Mode)' },
+                    { id: 'light' as const, icon: '☀️', label: 'Light', title: 'الوضع الفاتح المريح للعين (Light Mode)' },
+                    { id: 'kintsugi' as const, icon: '✨', label: 'Kintsugi', title: 'ثيم كينتسوجي الفني — بورسلين وذهب (Kintsugi)' },
+                  ]
+                ).map((opt) => {
+                  const active = uiTheme === opt.id;
+                  const activeClass = active
+                    ? opt.id === 'kintsugi'
+                      ? 'kintsugi-theme-option-gold'
+                      : 'kintsugi-theme-option-active'
+                    : '';
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setUiTheme(opt.id)}
+                      title={opt.title}
+                      className={`kintsugi-theme-option ${activeClass}`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`inline-block transition-transform duration-300 ${
+                          active ? 'scale-110' : 'opacity-80'
+                        }`}
+                      >
+                        {opt.icon}
+                      </span>
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {uiTheme === 'dark' && (
+                <div
+                  role="radiogroup"
+                  aria-label="نمط الوضع الداكن"
+                  className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07]"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={darkEnhanced}
+                    onClick={() => setDarkEnhanced(true)}
+                    title="الوضع الداكن المطوّر (Obsidian Indigo Studio)"
+                    className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[10px] font-black transition-all duration-200 cursor-pointer select-none ${
+                      darkEnhanced
+                        ? 'bg-indigo-500/25 text-indigo-100 border border-indigo-400/45 shadow-[0_2px_10px_rgba(99,102,241,0.28)]'
+                        : 'text-muted hover:text-foreground hover:bg-white/[0.05] border border-transparent'
+                    }`}
+                  >
+                    <span>Dark Pro ✨</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={!darkEnhanced}
+                    onClick={() => setDarkEnhanced(false)}
+                    title="الرجوع للشكل الداكن الأصلي الكلاسيكي (Classic Dark)"
+                    className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[10px] font-black transition-all duration-200 cursor-pointer select-none arabic-text ${
+                      !darkEnhanced
+                        ? 'bg-white/15 text-white border border-white/25 shadow-sm'
+                        : 'text-muted hover:text-foreground hover:bg-white/[0.05] border border-transparent'
+                    }`}
+                  >
+                    <span>🌙 الأصلي</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-2 px-4 py-2.5 bg-white/[0.03] border border-white/[0.05] rounded-2xl">
@@ -13329,6 +13483,8 @@ function Demo2SheetAnalyticsPage() {
 
   useEffect(() => {
     document.title = 'إحصائيات الشيت القديم — & V.ED V6 (Demo-2)';
+    document.documentElement.classList.remove('kintsugi-mode', 'dark-pro');
+    document.body.classList.remove('kintsugi-mode', 'dark-pro');
     if (lightMode) {
       document.documentElement.classList.add('light-mode');
       document.body.classList.add('light-mode');

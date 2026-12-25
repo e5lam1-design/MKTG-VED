@@ -1,0 +1,728 @@
+/* ============================================================================
+   DARK PRO — 2026 OBSIDIAN INDIGO STUDIO THEME
+   100% isolated & instantly revertible: EVERY rule is strictly scoped under
+   `html.dark-pro:not(.light-mode)` so Classic Dark, Light, and Kintsugi modes
+   remain completely untouched when `dark-pro` is removed.
+   ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+   1. DESIGN TOKENS
+   ---------------------------------------------------------------------------- */
+html.dark-pro:not(.light-mode) {
+  --background: #04060c;
+  --foreground: #f8fafc;
+  --primary: #6366f1;
+  --primary-bright: #a5b4fc;
+  --secondary: #0d1426;
+  --accent: #c084fc;
+  --border: rgba(129, 140, 248, 0.16);
+  --glass: rgba(12, 18, 34, 0.76);
+  --dropdown-bg: #0b1120;
+
+  /* Extended Obsidian Studio tokens */
+  --dp-canvas: #04060c;
+  --dp-obsidian: rgba(14, 21, 38, 0.76);
+  --dp-obsidian-deep: rgba(9, 14, 28, 0.88);
+  --dp-specular: rgba(255, 255, 255, 0.09);
+  --dp-indigo-line: rgba(129, 140, 248, 0.18);
+  --dp-indigo-line-strong: rgba(129, 140, 248, 0.42);
+  --dp-violet-glow: rgba(139, 92, 246, 0.24);
+  --dp-cyan-glow: rgba(34, 211, 238, 0.14);
+  --dp-shadow: 0 22px 54px -20px rgba(0, 0, 0, 0.72), 0 4px 16px rgba(0, 0, 0, 0.36);
+  color-scheme: dark;
+}
+
+/* ----------------------------------------------------------------------------
+   2. GPU-ONLY AMBIENT KEYFRAMES
+   ---------------------------------------------------------------------------- */
+@keyframes darkpro-aurora-drift {
+  0%, 100% {
+    opacity: 0.78;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(1.2%, -1.4%, 0) scale(1.035);
+  }
+}
+
+@keyframes darkpro-seam-glint {
+  0% {
+    background-position: -180% 0;
+  }
+  55%, 100% {
+    background-position: 180% 0;
+  }
+}
+
+@keyframes darkpro-seam-glint-vertical {
+  0% {
+    background-position: 0 -180%;
+  }
+  55%, 100% {
+    background-position: 0 180%;
+  }
+}
+
+@keyframes darkpro-btn-sheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.55;
+  }
+  44% {
+    transform: translateX(260%) skewX(-22deg);
+    opacity: 0.45;
+  }
+  52%, 100% {
+    transform: translateX(260%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+/* ----------------------------------------------------------------------------
+   3. ATMOSPHERIC OBSIDIAN CANVAS + SUBTLE AURORA + FADING MICRO-GRID
+   ---------------------------------------------------------------------------- */
+html.dark-pro:not(.light-mode),
+html.dark-pro:not(.light-mode) body {
+  background-color: #04060c !important;
+  color: #f8fafc;
+  background-image:
+    radial-gradient(ellipse 72% 52% at 10% -6%, rgba(99, 102, 241, 0.14) 0%, transparent 62%),
+    radial-gradient(ellipse 58% 46% at 92% 8%, rgba(139, 92, 246, 0.11) 0%, transparent 60%),
+    radial-gradient(ellipse 62% 50% at 82% 102%, rgba(34, 211, 238, 0.065) 0%, transparent 62%),
+    radial-gradient(ellipse 55% 40% at 18% 96%, rgba(79, 70, 229, 0.09) 0%, transparent 60%) !important;
+  background-attachment: fixed !important;
+}
+
+/* Slow-breathing ambient obsidian-indigo aurora veil (never blocks clicks) */
+html.dark-pro:not(.light-mode) body::before {
+  content: '';
+  position: fixed;
+  inset: -6%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 22% 16%, rgba(99, 102, 241, 0.09) 0%, transparent 40%),
+    radial-gradient(circle at 78% 24%, rgba(168, 85, 247, 0.075) 0%, transparent 38%),
+    radial-gradient(circle at 64% 82%, rgba(34, 211, 238, 0.045) 0%, transparent 42%);
+  animation: darkpro-aurora-drift 18s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Ultra-faint architectural micro-grid (~2.6% opacity, radially masked) */
+html.dark-pro:not(.light-mode) body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.026) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.026) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 80% 72% at 50% 24%, rgba(0, 0, 0, 0.9) 0%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 72% at 50% 24%, rgba(0, 0, 0, 0.9) 0%, transparent 78%);
+}
+
+/* Keep the entire app stack strictly above the fixed atmospheric layers */
+html.dark-pro:not(.light-mode) #root {
+  position: relative;
+  z-index: 1;
+}
+
+/* Transparent root layout shells so the obsidian aurora + micro-grid breathe behind glass */
+html.dark-pro:not(.light-mode) div.flex.min-h-screen.bg-\[\#05070a\],
+html.dark-pro:not(.light-mode) div.min-h-screen.bg-\[\#060a12\],
+html.dark-pro:not(.light-mode) main.bg-\[\#05070a\] {
+  background-color: transparent !important;
+}
+
+html.dark-pro:not(.light-mode) main {
+  position: relative;
+  z-index: 1;
+}
+
+html.dark-pro:not(.light-mode) ::selection {
+  background-color: rgba(99, 102, 241, 0.36);
+  color: #ffffff;
+}
+
+/* ----------------------------------------------------------------------------
+   4. UPGRADED OBSIDIAN GLASSMORPHISM (PANELS, SIDEBAR, CARDS, POPOVERS)
+   ---------------------------------------------------------------------------- */
+html.dark-pro:not(.light-mode) .glass-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 23, 42, 0.78) 0%,
+    rgba(10, 15, 29, 0.72) 100%
+  ) !important;
+  backdrop-filter: blur(18px) saturate(1.22) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.22) !important;
+  border-color: rgba(129, 140, 248, 0.16) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 20px 50px -22px rgba(0, 0, 0, 0.72),
+    0 4px 14px rgba(0, 0, 0, 0.30) !important;
+}
+
+/* Sidebar glass depth + luminous indigo-violet right seam */
+html.dark-pro:not(.light-mode) aside.glass-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(13, 19, 36, 0.84) 0%,
+    rgba(8, 12, 24, 0.80) 58%,
+    rgba(10, 15, 30, 0.84) 100%
+  ) !important;
+  border-right: 1px solid rgba(129, 140, 248, 0.16) !important;
+  box-shadow:
+    inset -1px 0 0 rgba(255, 255, 255, 0.04),
+    12px 0 42px -20px rgba(0, 0, 0, 0.65) !important;
+}
+
+html.dark-pro:not(.light-mode) aside.glass-panel:not(.w-0)::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -1px;
+  width: 1px;
+  pointer-events: none;
+  z-index: 30;
+  background-image: linear-gradient(
+    180deg,
+    rgba(99, 102, 241, 0.08) 0%,
+    rgba(129, 140, 248, 0.38) 28%,
+    rgba(192, 132, 252, 0.62) 50%,
+    rgba(34, 211, 238, 0.32) 72%,
+    rgba(99, 102, 241, 0.08) 100%
+  );
+  background-size: 100% 230%;
+  background-repeat: no-repeat;
+  animation: darkpro-seam-glint-vertical 8.5s ease-in-out infinite;
+  will-change: background-position;
+}
+
+/* Surface cards & dark panels -> layered obsidian glass with top specular hairline */
+html.dark-pro:not(.light-mode) .bg-\[\#070b14\]\/95,
+html.dark-pro:not(.light-mode) .bg-\[\#090d16\],
+html.dark-pro:not(.light-mode) .bg-\[\#090d16\]\/90,
+html.dark-pro:not(.light-mode) .bg-\[\#0a0d14\],
+html.dark-pro:not(.light-mode) .bg-\[\#0a0d14\]\/90,
+html.dark-pro:not(.light-mode) .bg-\[\#0a0e16\]\/90,
+html.dark-pro:not(.light-mode) .bg-\[\#0a0f1d\]\/40,
+html.dark-pro:not(.light-mode) .bg-\[\#0c101a\],
+html.dark-pro:not(.light-mode) .bg-\[\#0d121c\]\/95 {
+  background-image: linear-gradient(
+    180deg,
+    rgba(18, 26, 48, 0.78) 0%,
+    rgba(10, 15, 29, 0.74) 100%
+  );
+  border-color: rgba(129, 140, 248, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 14px 36px -18px rgba(0, 0, 0, 0.65);
+}
+
+/* High-opacity frosted popovers, dropdown menus, tooltips & dialogs */
+html.dark-pro:not(.light-mode) .absolute.bg-\[\#0a0e14\],
+html.dark-pro:not(.light-mode) .absolute.bg-\[\#0a0e16\]\/95,
+html.dark-pro:not(.light-mode) .bg-\[\#0b1120\]\/95,
+html.dark-pro:not(.light-mode) .bg-\[\#0b1220\]\/95,
+html.dark-pro:not(.light-mode) .fixed .bg-\[\#0b1019\],
+html.dark-pro:not(.light-mode) .fixed .bg-\[\#0c0e14\],
+html.dark-pro:not(.light-mode) .fixed .bg-\[\#0e121a\] {
+  background-color: rgba(11, 17, 32, 0.94) !important;
+  backdrop-filter: blur(22px) saturate(1.25) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.25) !important;
+  border-color: rgba(129, 140, 248, 0.24) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 28px 64px -20px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(99, 102, 241, 0.10) !important;
+}
+
+/* Subtle interactive elevation + indigo/violet aura border on clickable cards */
+html.dark-pro:not(.light-mode) button.rounded-3xl,
+html.dark-pro:not(.light-mode) button.rounded-2xl,
+html.dark-pro:not(.light-mode) a.rounded-3xl,
+html.dark-pro:not(.light-mode) a.rounded-2xl {
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms ease,
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease;
+}
+
+html.dark-pro:not(.light-mode) button.rounded-3xl:hover:not(:disabled),
+html.dark-pro:not(.light-mode) button.rounded-2xl:hover:not(:disabled),
+html.dark-pro:not(.light-mode) a.rounded-3xl:hover,
+html.dark-pro:not(.light-mode) a.rounded-2xl:hover {
+  border-color: rgba(129, 140, 248, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 12px 30px -14px rgba(99, 102, 241, 0.42),
+    0 0 0 1px rgba(139, 92, 246, 0.16);
+  transform: translateY(-1.5px);
+}
+
+/* ----------------------------------------------------------------------------
+   5. HEADER, SIDEBAR ACTIVE STATE, THEME SWITCHER & MARAG3AT BANNER
+   ---------------------------------------------------------------------------- */
+html.dark-pro:not(.light-mode) main > header,
+html.dark-pro:not(.light-mode) header.bg-background\/30,
+html.dark-pro:not(.light-mode) header.bg-\[\#0b101d\]\/90 {
+  background-color: rgba(7, 11, 22, 0.72) !important;
+  backdrop-filter: blur(20px) saturate(1.25) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(1.25) !important;
+  border-bottom-color: rgba(129, 140, 248, 0.14) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 12px 32px -24px rgba(0, 0, 0, 0.85) !important;
+}
+
+/* Animated luminous 1px indigo-to-violet bottom seam on main header */
+html.dark-pro:not(.light-mode) main > header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  pointer-events: none;
+  z-index: 25;
+  background-image: linear-gradient(
+    90deg,
+    rgba(99, 102, 241, 0.08) 0%,
+    rgba(129, 140, 248, 0.42) 28%,
+    rgba(192, 132, 252, 0.72) 50%,
+    rgba(34, 211, 238, 0.42) 70%,
+    rgba(99, 102, 241, 0.08) 100%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  animation: darkpro-seam-glint 7.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: background-position;
+}
+
+/* Sidebar tab items & glowing obsidian-indigo active indicator */
+html.dark-pro:not(.light-mode) .sidebar-glow::after {
+  background-image: linear-gradient(180deg, #818cf8 0%, #6366f1 48%, #a855f7 100%);
+  box-shadow:
+    0 0 14px rgba(99, 102, 241, 0.85),
+    0 0 26px rgba(168, 85, 247, 0.45);
+}
+
+html.dark-pro:not(.light-mode) .sidebar-active {
+  background: linear-gradient(
+    90deg,
+    rgba(99, 102, 241, 0.22) 0%,
+    rgba(79, 70, 229, 0.10) 58%,
+    rgba(15, 23, 42, 0.28) 100%
+  ) !important;
+  border-color: rgba(129, 140, 248, 0.36) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 10px 24px -12px rgba(99, 102, 241, 0.50) !important;
+}
+
+html.dark-pro:not(.light-mode) .sidebar-active::after {
+  opacity: 1 !important;
+  background-size: 100% 220%;
+  animation: darkpro-seam-glint-vertical 5.4s ease-in-out infinite;
+}
+
+/* Segmented controls (theme switcher + Dark Pro / Classic toggle) — smoky glass capsule */
+html.dark-pro:not(.light-mode) .kintsugi-theme-switcher {
+  background: rgba(12, 18, 34, 0.52);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.06) 0%,
+    rgba(0, 0, 0, 0.24) 100%
+  );
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 2px 6px rgba(0, 0, 0, 0.42);
+}
+
+html.dark-pro:not(.light-mode) .kintsugi-theme-option-active {
+  background: linear-gradient(
+    155deg,
+    rgba(165, 180, 252, 0.34) 0%,
+    rgba(99, 102, 241, 0.40) 48%,
+    rgba(124, 58, 237, 0.38) 100%
+  );
+  backdrop-filter: blur(14px) saturate(1.5);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
+  border-color: rgba(224, 231, 255, 0.42);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(49, 46, 129, 0.45),
+    0 6px 18px -6px rgba(99, 102, 241, 0.62);
+}
+
+/* Marag3at top purple banner -> royal obsidian-indigo glass harmony */
+html.dark-pro:not(.light-mode) main > div.from-indigo-700\/90 {
+  background-image: linear-gradient(
+    90deg,
+    rgba(30, 27, 75, 0.72) 0%,
+    rgba(59, 7, 100, 0.70) 50%,
+    rgba(30, 27, 75, 0.72) 100%
+  ) !important;
+  backdrop-filter: blur(18px) saturate(1.38);
+  -webkit-backdrop-filter: blur(18px) saturate(1.38);
+  border-bottom: 1px solid rgba(196, 181, 253, 0.32) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 10px 26px -16px rgba(109, 40, 217, 0.52) !important;
+}
+
+html.dark-pro:not(.light-mode) main > div.from-indigo-700\/90 a[href="/"] {
+  background-color: rgba(99, 102, 241, 0.28) !important;
+  background-image: linear-gradient(
+    155deg,
+    rgba(221, 214, 254, 0.34) 0%,
+    rgba(129, 140, 248, 0.42) 44%,
+    rgba(139, 92, 246, 0.40) 100%
+  ) !important;
+  backdrop-filter: blur(18px) saturate(1.5) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.5) !important;
+  border: 1px solid rgba(221, 214, 254, 0.48) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(49, 46, 129, 0.48),
+    0 8px 22px -8px rgba(99, 102, 241, 0.60) !important;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 200ms ease;
+}
+
+html.dark-pro:not(.light-mode) main > div.from-indigo-700\/90 a[href="/"]:hover {
+  background-image: linear-gradient(
+    155deg,
+    rgba(224, 231, 255, 0.44) 0%,
+    rgba(129, 140, 248, 0.56) 44%,
+    rgba(139, 92, 246, 0.54) 100%
+  ) !important;
+  border-color: rgba(237, 233, 254, 0.72) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.54),
+    0 12px 26px -8px rgba(139, 92, 246, 0.68) !important;
+  transform: translateY(-1px);
+}
+
+/* ----------------------------------------------------------------------------
+   6. TABLES, STICKY HEADERS & ROW HOVER (PRESERVING .canceled-row)
+   ---------------------------------------------------------------------------- */
+html.dark-pro:not(.light-mode) .table-container {
+  background: linear-gradient(
+    180deg,
+    rgba(13, 20, 38, 0.80) 0%,
+    rgba(8, 12, 24, 0.78) 100%
+  ) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  border: 1px solid rgba(129, 140, 248, 0.16) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 24px 56px -26px rgba(0, 0, 0, 0.78) !important;
+}
+
+html.dark-pro:not(.light-mode) .table-container thead,
+html.dark-pro:not(.light-mode) .table-container thead tr,
+html.dark-pro:not(.light-mode) .table-container thead th,
+html.dark-pro:not(.light-mode) .th-style {
+  background-color: rgba(11, 17, 32, 0.90) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(22, 31, 56, 0.92) 0%,
+    rgba(11, 17, 32, 0.92) 100%
+  ) !important;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+  border-bottom: 1px solid rgba(129, 140, 248, 0.22) !important;
+  color: #e2e8f0 !important;
+}
+
+html.dark-pro:not(.light-mode) .table-container tbody tr {
+  border-color: rgba(148, 163, 184, 0.09) !important;
+  transition: background-color 180ms ease, box-shadow 200ms ease;
+}
+
+html.dark-pro:not(.light-mode) .table-container tbody td,
+html.dark-pro:not(.light-mode) .table-container thead th {
+  border-inline-end-color: rgba(148, 163, 184, 0.07);
+}
+
+/* Indigo-tinted hover highlight — never overrides crimson .canceled-row */
+html.dark-pro:not(.light-mode) tr.row-hover:not(.canceled-row):hover,
+html.dark-pro:not(.light-mode) .row-hover:not(.canceled-row):hover {
+  background-color: rgba(99, 102, 241, 0.09) !important;
+  box-shadow: inset 3px 0 0 rgba(129, 140, 248, 0.72) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   7. OBSIDIAN LIQUID GLASS BUTTONS, JEWEL PILLS & SMOKY GLASS INPUTS
+   ---------------------------------------------------------------------------- */
+
+/* Translucent Crystal Indigo-Violet Liquid Glass on primary CTAs */
+html.dark-pro:not(.light-mode) .btn-primary {
+  background-color: rgba(79, 70, 229, 0.34) !important;
+  background-image: linear-gradient(
+    155deg,
+    rgba(165, 180, 252, 0.44) 0%,
+    rgba(99, 102, 241, 0.52) 38%,
+    rgba(79, 70, 229, 0.46) 68%,
+    rgba(124, 58, 237, 0.56) 100%
+  ) !important;
+  backdrop-filter: blur(18px) saturate(1.55) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.55) !important;
+  border: 1px solid rgba(224, 231, 255, 0.44) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.46),
+    inset 0 -1px 0 rgba(49, 46, 129, 0.56),
+    0 12px 30px -10px rgba(99, 102, 241, 0.64),
+    0 2px 10px rgba(124, 58, 237, 0.28) !important;
+}
+
+html.dark-pro:not(.light-mode) .btn-primary > * {
+  position: relative;
+  z-index: 2;
+}
+
+html.dark-pro:not(.light-mode) .btn-primary:hover {
+  background-image: linear-gradient(
+    155deg,
+    rgba(199, 210, 254, 0.54) 0%,
+    rgba(116, 120, 255, 0.62) 38%,
+    rgba(91, 82, 245, 0.56) 68%,
+    rgba(139, 92, 246, 0.64) 100%
+  ) !important;
+  border-color: rgba(238, 242, 255, 0.68) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.58),
+    inset 0 -1px 0 rgba(49, 46, 129, 0.48),
+    0 14px 34px -8px rgba(124, 58, 237, 0.72),
+    0 0 24px rgba(99, 102, 241, 0.40) !important;
+}
+
+html.dark-pro:not(.light-mode) .btn-primary::after {
+  content: '';
+  position: absolute;
+  inset: -25% auto -25% 0;
+  width: 44%;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.30) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translateX(-140%) skewX(-22deg);
+  opacity: 0;
+}
+
+html.dark-pro:not(.light-mode) .btn-primary:hover::after {
+  animation: darkpro-btn-sheen 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* True Frosted Liquid Glass on neutral header, toolbar, pagination & action buttons
+   (excludes table icon cells, toggle switches, theme switcher & semantic colored buttons) */
+html.dark-pro:not(.light-mode) .btn-glass,
+html.dark-pro:not(.light-mode) main header button:not(.btn-primary):not(.toggle-track-off):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-purple-"]):not([class*="bg-blue-"]):not([class*="bg-cyan-"]):not([class*="bg-indigo-"]):not([class*="bg-primary"]):not([class*="bg-orange-"]):not([class*="bg-red-"]),
+html.dark-pro:not(.light-mode) main button:is(.rounded-xl, .rounded-2xl, .rounded-full):not(.btn-primary):not(.toggle-track-off):not(.kintsugi-theme-option):not(tbody button):not([aria-label*="Close"]):not([title*="إغلاق"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-purple-"]):not([class*="bg-blue-"]):not([class*="bg-cyan-"]):not([class*="bg-indigo-"]):not([class*="bg-primary"]):not([class*="bg-orange-"]):not([class*="bg-red-"]):not([class*="bg-teal-"]):not([class*="bg-violet-"]),
+html.dark-pro:not(.light-mode) aside button:is(.rounded-xl, .rounded-2xl):not(.toggle-track-off):not(.kintsugi-theme-option):not(.sidebar-glow):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-primary"]):not([class*="bg-amber-"]) {
+  background-color: rgba(18, 25, 44, 0.36) !important;
+  background-image: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.032) 48%,
+    rgba(15, 23, 42, 0.30) 100%
+  ) !important;
+  backdrop-filter: blur(18px) saturate(1.45) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.45) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.38),
+    0 8px 20px -12px rgba(0, 0, 0, 0.65) !important;
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    box-shadow 220ms ease,
+    background-color 200ms ease;
+}
+
+html.dark-pro:not(.light-mode) .btn-glass:hover:not(:disabled),
+html.dark-pro:not(.light-mode) main header button:not(.btn-primary):not(.toggle-track-off):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-purple-"]):not([class*="bg-blue-"]):not([class*="bg-cyan-"]):not([class*="bg-indigo-"]):not([class*="bg-primary"]):not([class*="bg-orange-"]):not([class*="bg-red-"]):hover:not(:disabled),
+html.dark-pro:not(.light-mode) main button:is(.rounded-xl, .rounded-2xl, .rounded-full):not(.btn-primary):not(.toggle-track-off):not(.kintsugi-theme-option):not(tbody button):not([aria-label*="Close"]):not([title*="إغلاق"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-purple-"]):not([class*="bg-blue-"]):not([class*="bg-cyan-"]):not([class*="bg-indigo-"]):not([class*="bg-primary"]):not([class*="bg-orange-"]):not([class*="bg-red-"]):not([class*="bg-teal-"]):not([class*="bg-violet-"]):hover:not(:disabled),
+html.dark-pro:not(.light-mode) aside button:is(.rounded-xl, .rounded-2xl):not(.toggle-track-off):not(.kintsugi-theme-option):not(.sidebar-glow):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-primary"]):not([class*="bg-amber-"]):hover:not(:disabled) {
+  background-color: rgba(34, 45, 76, 0.48) !important;
+  background-image: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(199, 210, 254, 0.06) 48%,
+    rgba(15, 23, 42, 0.24) 100%
+  ) !important;
+  border-color: rgba(199, 210, 254, 0.44) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.30),
+    0 12px 24px -10px rgba(99, 102, 241, 0.42) !important;
+  transform: translateY(-1px);
+}
+
+/* Jewel-glass luster on colored semantic buttons, active filter tabs & status chips
+   (overlays specular sheen on top of existing Tailwind color tint so colors stay vivid) */
+html.dark-pro:not(.light-mode) .chip-base,
+html.dark-pro:not(.light-mode) main button:not(tbody button):is(
+  [class*="bg-emerald-"],
+  [class*="bg-purple-"],
+  [class*="bg-rose-"],
+  [class*="bg-amber-"],
+  [class*="bg-blue-"],
+  [class*="bg-cyan-"],
+  [class*="bg-indigo-"],
+  [class*="bg-orange-"],
+  [class*="bg-teal-"],
+  [class*="bg-violet-"],
+  [class*="bg-primary"]
+) {
+  background-image: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.17) 0%,
+    rgba(255, 255, 255, 0.03) 50%,
+    rgba(0, 0, 0, 0.16) 100%
+  );
+  backdrop-filter: blur(12px) saturate(1.4);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28),
+    0 6px 16px -10px rgba(0, 0, 0, 0.56);
+}
+
+/* Recessed dark smoky glass search bars, selects & toolbar filter inputs */
+html.dark-pro:not(.light-mode) main input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(tbody input),
+html.dark-pro:not(.light-mode) main select:not(tbody select) {
+  background-color: rgba(8, 12, 26, 0.48) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.22) 0%,
+    rgba(255, 255, 255, 0.035) 100%
+  );
+  backdrop-filter: blur(14px) saturate(1.35);
+  -webkit-backdrop-filter: blur(14px) saturate(1.35);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    inset 0 2px 6px rgba(0, 0, 0, 0.34);
+}
+
+html.dark-pro:not(.light-mode) input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus,
+html.dark-pro:not(.light-mode) textarea:focus,
+html.dark-pro:not(.light-mode) select:focus {
+  border-color: rgba(165, 180, 252, 0.62) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 0 0 3px rgba(99, 102, 241, 0.22) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   8. OBSIDIAN INDIGO CUSTOM SCROLLBARS
+   ---------------------------------------------------------------------------- */
+html.dark-pro:not(.light-mode) ::-webkit-scrollbar-track,
+html.dark-pro:not(.light-mode) .top-scroll-track::-webkit-scrollbar-track,
+html.dark-pro:not(.light-mode) .table-container::-webkit-scrollbar-track {
+  background: rgba(6, 10, 22, 0.72);
+  border-radius: 9999px;
+}
+
+html.dark-pro:not(.light-mode) ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(129, 140, 248, 0.48), rgba(99, 102, 241, 0.36));
+  border-radius: 9999px;
+  border: 1px solid rgba(4, 6, 12, 0.55);
+}
+
+html.dark-pro:not(.light-mode) ::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(165, 180, 252, 0.72), rgba(139, 92, 246, 0.60));
+}
+
+html.dark-pro:not(.light-mode) .top-scroll-track::-webkit-scrollbar-thumb,
+html.dark-pro:not(.light-mode) .table-container::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, #4f46e5, #7c3aed, #06b6d4);
+  box-shadow: 0 0 12px rgba(99, 102, 241, 0.48);
+}
+
+/* Surgical Royal Purple Liquid Glass override ONLY for `مراجعات` (specificity > L540/L541/L565/L566) */
+html.dark-pro:not(.light-mode) aside nav button:is(.rounded-xl, .rounded-2xl):not(.toggle-track-off):not(.kintsugi-theme-option):not(.sidebar-glow):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-primary"]):not([class*="bg-amber-"]):has(.marag3at-swipe-beam),
+html.dark-pro:not(.light-mode) aside nav button:is(.rounded-xl, .rounded-2xl):not(.toggle-track-off):not(.kintsugi-theme-option):not(.sidebar-glow):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-primary"]):not([class*="bg-amber-"])[style*="linear-gradient"],
+html.dark-pro:not(.light-mode) main button:is(.rounded-xl, .rounded-2xl, .rounded-full):not(.btn-primary):not(.toggle-track-off):not(.kintsugi-theme-option):not(tbody button):not([aria-label*="Close"]):not([title*="إغلاق"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-purple-"]):not([class*="bg-blue-"]):not([class*="bg-cyan-"]):not([class*="bg-indigo-"]):not([class*="bg-primary"]):not([class*="bg-orange-"]):not([class*="bg-red-"]):not([class*="bg-teal-"]):not([class*="bg-violet-"]).from-purple-600.via-violet-600 {
+  background-color: rgba(109, 40, 217, 0.42) !important;
+  background-image: linear-gradient(
+    155deg,
+    rgba(167, 139, 250, 0.34) 0%,
+    rgba(124, 58, 237, 0.52) 48%,
+    rgba(88, 28, 135, 0.58) 100%
+  ) !important;
+  border-color: rgba(196, 181, 253, 0.42) !important;
+  color: #ffffff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(233, 213, 255, 0.36),
+    inset 0 -1px 0 rgba(46, 16, 101, 0.48),
+    0 10px 26px -10px rgba(124, 58, 237, 0.60) !important;
+}
+
+html.dark-pro:not(.light-mode) aside nav button:is(.rounded-xl, .rounded-2xl):not(.toggle-track-off):not(.kintsugi-theme-option):not(.sidebar-glow):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-primary"]):not([class*="bg-amber-"]):has(.marag3at-swipe-beam):hover:not(:disabled),
+html.dark-pro:not(.light-mode) aside nav button:is(.rounded-xl, .rounded-2xl):not(.toggle-track-off):not(.kintsugi-theme-option):not(.sidebar-glow):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-purple-"]):not([class*="bg-primary"]):not([class*="bg-amber-"])[style*="linear-gradient"]:hover:not(:disabled),
+html.dark-pro:not(.light-mode) main button:is(.rounded-xl, .rounded-2xl, .rounded-full):not(.btn-primary):not(.toggle-track-off):not(.kintsugi-theme-option):not(tbody button):not([aria-label*="Close"]):not([title*="إغلاق"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-purple-"]):not([class*="bg-blue-"]):not([class*="bg-cyan-"]):not([class*="bg-indigo-"]):not([class*="bg-primary"]):not([class*="bg-orange-"]):not([class*="bg-red-"]):not([class*="bg-teal-"]):not([class*="bg-violet-"]).from-purple-600.via-violet-600:hover:not(:disabled) {
+  background-color: rgba(124, 58, 237, 0.54) !important;
+  background-image: linear-gradient(
+    155deg,
+    rgba(196, 181, 253, 0.42) 0%,
+    rgba(139, 92, 246, 0.60) 48%,
+    rgba(107, 33, 168, 0.66) 100%
+  ) !important;
+  border-color: rgba(221, 214, 254, 0.62) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(243, 232, 255, 0.46),
+    inset 0 -1px 0 rgba(46, 16, 101, 0.42),
+    0 12px 30px -10px rgba(139, 92, 246, 0.72) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   9. REDUCED MOTION ACCESSIBILITY
+   ---------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  html.dark-pro:not(.light-mode) body::before,
+  html.dark-pro:not(.light-mode) aside.glass-panel:not(.w-0)::after,
+  html.dark-pro:not(.light-mode) main > header::after,
+  html.dark-pro:not(.light-mode) .sidebar-active::after,
+  html.dark-pro:not(.light-mode) .btn-primary:hover::after {
+    animation: none !important;
+    background-position: 50% 50% !important;
+  }
+
+  html.dark-pro:not(.light-mode) .btn-primary::after {
+    opacity: 0 !important;
+  }
+
+  html.dark-pro:not(.light-mode) button.rounded-3xl:hover:not(:disabled),
+  html.dark-pro:not(.light-mode) button.rounded-2xl:hover:not(:disabled),
+  html.dark-pro:not(.light-mode) a.rounded-3xl:hover,
+  html.dark-pro:not(.light-mode) a.rounded-2xl:hover,
+  html.dark-pro:not(.light-mode) main > div.from-indigo-700\/90 a[href="/"]:hover,
+  html.dark-pro:not(.light-mode) main header button:hover,
+  html.dark-pro:not(.light-mode) main button:hover,
+  html.dark-pro:not(.light-mode) aside button:hover,
+  html.dark-pro:not(.light-mode) .btn-glass:hover {
+    transform: none !important;
+  }
+}

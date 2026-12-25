@@ -1,0 +1,1479 @@
+/* ============================================================================
+   KINTSUGI PORCELAIN & GOLD THEME (金継ぎ)
+   Museum-grade warm ceramic ivory + sumi charcoal ink + burnished gold lacquer
+   Designed to layer cleanly on top of `html.light-mode` via `html.light-mode.kintsugi-mode`
+   so Kintsugi always wins specificity regardless of CSS @import order.
+   ============================================================================ */
+
+/* ----------------------------------------------------------------------------
+   1. DESIGN TOKENS
+   ---------------------------------------------------------------------------- */
+html.kintsugi-mode,
+html.light-mode.kintsugi-mode {
+  --background: #FBF9F4;
+  --foreground: #23201C;
+  --primary: #B68427;
+  --primary-bright: #D4A43E;
+  --secondary: #EFE9DC;
+  --accent: #8C6218;
+  --border: rgba(182, 132, 39, 0.24);
+  --glass: rgba(255, 253, 248, 0.80);
+  --dropdown-bg: #FCF9F2;
+
+  /* Extended Kintsugi palette tokens */
+  --kintsugi-ivory: #FBF9F4;
+  --kintsugi-porcelain: rgba(255, 253, 248, 0.80);
+  --kintsugi-porcelain-solid: #FFFDF8;
+  --kintsugi-washi: #F4EFE4;
+  --kintsugi-washi-deep: #EAE2D2;
+  --kintsugi-ink: #23201C;
+  --kintsugi-ink-soft: #3D362D;
+  --kintsugi-ink-muted: #5C5346;
+  --kintsugi-ink-faint: #776B5B;
+  --kintsugi-gold-deep: #8C6218;
+  --kintsugi-gold: #B68427;
+  --kintsugi-gold-bright: #D4A43E;
+  --kintsugi-gold-pale: #F2DB96;
+  --kintsugi-hairline: rgba(182, 132, 39, 0.22);
+  --kintsugi-hairline-strong: rgba(182, 132, 39, 0.42);
+  --kintsugi-aura: rgba(212, 164, 62, 0.24);
+  color-scheme: light;
+}
+
+/* ----------------------------------------------------------------------------
+   2. SIGNATURE KINTSUGI KEYFRAMES (GPU-composited only)
+   ---------------------------------------------------------------------------- */
+@keyframes kintsugi-seam-glint {
+  0% {
+    background-position: -180% 0;
+  }
+  50% {
+    background-position: 180% 0;
+  }
+  100% {
+    background-position: 180% 0;
+  }
+}
+
+@keyframes kintsugi-seam-glint-vertical {
+  0% {
+    background-position: 0 -180%;
+  }
+  55% {
+    background-position: 0 180%;
+  }
+  100% {
+    background-position: 0 180%;
+  }
+}
+
+@keyframes kintsugi-gold-sheen {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.72;
+  }
+  44% {
+    transform: translateX(260%) skewX(-22deg);
+    opacity: 0.65;
+  }
+  52%, 100% {
+    transform: translateX(260%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+/* ----------------------------------------------------------------------------
+   3. ROOT CANVAS, SELECTION & TRANSPARENCY (LET <KintsugiBackdrop /> SHINE)
+   ---------------------------------------------------------------------------- */
+html.light-mode.kintsugi-mode,
+html.light-mode.kintsugi-mode body {
+  background-color: #FBF9F4 !important;
+  color: #23201C !important;
+  background-image:
+    radial-gradient(circle at 8% 6%, rgba(212, 164, 62, 0.06) 0%, transparent 44%),
+    radial-gradient(circle at 92% 94%, rgba(182, 132, 39, 0.05) 0%, transparent 48%),
+    radial-gradient(circle at 52% 48%, rgba(255, 253, 248, 0.6) 0%, transparent 70%) !important;
+  font-family: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', sans-serif !important;
+}
+
+/* Crisp porcelain & gold-leaf text selection */
+html.light-mode.kintsugi-mode ::selection {
+  background-color: rgba(212, 164, 62, 0.30);
+  color: #23201C;
+}
+
+html.light-mode.kintsugi-mode ::-moz-selection {
+  background-color: rgba(212, 164, 62, 0.30);
+  color: #23201C;
+}
+
+/* Keep root app shells transparent so the fixed Kintsugi gold-vein backdrop
+   shines organically behind the translucent porcelain panels and cards */
+html.light-mode.kintsugi-mode > body #root > div.min-h-screen,
+html.light-mode.kintsugi-mode div.flex.min-h-screen.bg-\[\#05070a\],
+html.light-mode.kintsugi-mode div.min-h-screen.bg-\[\#060a12\],
+html.light-mode.kintsugi-mode main.bg-\[\#05070a\] {
+  background-color: transparent !important;
+  color: #23201C !important;
+}
+
+html.light-mode.kintsugi-mode main {
+  position: relative;
+  z-index: 1;
+}
+
+/* Standalone page loaders / empty full-screen states */
+html.light-mode.kintsugi-mode .flex.min-h-screen.items-center.justify-center.bg-\[\#05070a\] {
+  background-color: rgba(251, 249, 244, 0.92) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   4. SIDEBAR & HEADER WITH ANIMATED GOLD SEAMS
+   ---------------------------------------------------------------------------- */
+html.light-mode.kintsugi-mode aside.glass-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 253, 248, 0.87) 0%,
+    rgba(251, 247, 238, 0.83) 55%,
+    rgba(247, 241, 229, 0.86) 100%
+  ) !important;
+  backdrop-filter: blur(10px) saturate(1.06) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(1.06) !important;
+  border-right: 1px solid rgba(182, 132, 39, 0.24) !important;
+  box-shadow:
+    1px 0 0 rgba(255, 253, 248, 0.9),
+    10px 0 36px -18px rgba(140, 98, 24, 0.16) !important;
+}
+
+/* Animated vertical gold-lacquer seam along the expanded sidebar edge */
+html.light-mode.kintsugi-mode aside.glass-panel:not(.w-0)::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -1px;
+  width: 1.5px;
+  pointer-events: none;
+  z-index: 30;
+  background-image: linear-gradient(
+    180deg,
+    rgba(182, 132, 39, 0.10) 0%,
+    rgba(182, 132, 39, 0.34) 24%,
+    #F3DC97 50%,
+    rgba(182, 132, 39, 0.34) 76%,
+    rgba(182, 132, 39, 0.10) 100%
+  );
+  background-size: 100% 240%;
+  background-repeat: no-repeat;
+  animation: kintsugi-seam-glint-vertical 7.5s ease-in-out infinite;
+  will-change: background-position;
+}
+
+/* Top sticky header bar — translucent porcelain with shimmering bottom seam */
+html.light-mode.kintsugi-mode main > header,
+html.light-mode.kintsugi-mode .bg-background\/30,
+html.light-mode.kintsugi-mode header.bg-background\/30,
+html.light-mode.kintsugi-mode header.bg-\[\#0b101d\]\/90 {
+  background-color: rgba(251, 249, 244, 0.72) !important;
+  backdrop-filter: blur(8px) saturate(1.06) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(1.06) !important;
+  border-color: rgba(182, 132, 39, 0.22) !important;
+  box-shadow: 0 8px 28px -22px rgba(140, 98, 24, 0.22) !important;
+}
+
+html.light-mode.kintsugi-mode main > header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  pointer-events: none;
+  z-index: 25;
+  background-image: linear-gradient(
+    90deg,
+    rgba(182, 132, 39, 0.08) 0%,
+    rgba(182, 132, 39, 0.36) 28%,
+    #F3DC97 50%,
+    rgba(212, 164, 62, 0.42) 68%,
+    rgba(182, 132, 39, 0.08) 100%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  animation: kintsugi-seam-glint 6.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: background-position;
+}
+
+/* Sidebar interactive tab pills & active gold seam */
+html.light-mode.kintsugi-mode .sidebar-glow {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 240ms ease,
+    border-color 240ms ease,
+    box-shadow 260ms ease !important;
+}
+
+html.light-mode.kintsugi-mode .sidebar-glow:hover {
+  border-color: rgba(182, 132, 39, 0.42) !important;
+  background-color: rgba(255, 252, 242, 0.92) !important;
+  box-shadow: 0 6px 18px -10px rgba(182, 132, 39, 0.28) !important;
+  transform: translateX(2px);
+}
+
+html.light-mode.kintsugi-mode .sidebar-glow::after {
+  background-image: linear-gradient(
+    180deg,
+    #8C6218 0%,
+    #D4A43E 40%,
+    #F6E3A6 55%,
+    #B68427 100%
+  ) !important;
+  background-size: 100% 220% !important;
+  box-shadow: 0 0 12px rgba(212, 164, 62, 0.55) !important;
+}
+
+html.light-mode.kintsugi-mode .sidebar-active {
+  background: linear-gradient(
+    90deg,
+    rgba(212, 164, 62, 0.16) 0%,
+    rgba(255, 252, 244, 0.94) 55%,
+    rgba(239, 233, 220, 0.55) 100%
+  ) !important;
+  border-color: rgba(182, 132, 39, 0.46) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 8px 20px -12px rgba(182, 132, 39, 0.34) !important;
+}
+
+html.light-mode.kintsugi-mode .sidebar-active::after {
+  opacity: 1 !important;
+  animation: kintsugi-seam-glint-vertical 4.8s ease-in-out infinite;
+}
+
+/* ----------------------------------------------------------------------------
+   5. OVERRIDE ALL `html.light-mode` SLATE / TAUPE SURFACES -> WARM PORCELAIN
+   ---------------------------------------------------------------------------- */
+html.light-mode.kintsugi-mode .glass-panel {
+  background: rgba(255, 253, 248, 0.80) !important;
+  backdrop-filter: blur(6px) saturate(1.05) !important;
+  -webkit-backdrop-filter: blur(6px) saturate(1.05) !important;
+  border-color: rgba(182, 132, 39, 0.22) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.85) inset,
+    0 12px 32px -18px rgba(140, 98, 24, 0.18),
+    0 2px 6px rgba(35, 32, 28, 0.04) !important;
+}
+
+/* Non-root dark hex surfaces -> translucent ivory porcelain */
+html.light-mode.kintsugi-mode .bg-\[\#05070a\]:not(main):not(.min-h-screen),
+html.light-mode.kintsugi-mode .bg-\[\#060a12\]:not(.min-h-screen),
+html.light-mode.kintsugi-mode .bg-\[\#070a10\],
+html.light-mode.kintsugi-mode .bg-\[\#070a12\],
+html.light-mode.kintsugi-mode .bg-\[\#070a11\]\/80,
+html.light-mode.kintsugi-mode .bg-\[\#070b14\],
+html.light-mode.kintsugi-mode .bg-\[\#070b14\]\/95,
+html.light-mode.kintsugi-mode .bg-\[\#080a0f\],
+html.light-mode.kintsugi-mode .bg-\[\#090d16\],
+html.light-mode.kintsugi-mode .bg-\[\#090d16\]\/90,
+html.light-mode.kintsugi-mode .bg-\[\#0a0d14\],
+html.light-mode.kintsugi-mode .bg-\[\#0a0d14\]\/90,
+html.light-mode.kintsugi-mode .bg-\[\#0a0e14\],
+html.light-mode.kintsugi-mode .bg-\[\#0a0e14\]\/95,
+html.light-mode.kintsugi-mode .bg-\[\#0a0e16\],
+html.light-mode.kintsugi-mode .bg-\[\#0a0e16\]\/90,
+html.light-mode.kintsugi-mode .bg-\[\#0a0e16\]\/95,
+html.light-mode.kintsugi-mode .bg-\[\#0a0f1d\],
+html.light-mode.kintsugi-mode .bg-\[\#0a0f1d\]\/40,
+html.light-mode.kintsugi-mode .bg-\[\#0b0e17\],
+html.light-mode.kintsugi-mode .bg-\[\#0b1019\],
+html.light-mode.kintsugi-mode .bg-\[\#0b1019\]\/80,
+html.light-mode.kintsugi-mode .bg-\[\#0b1019\]\/90,
+html.light-mode.kintsugi-mode .bg-\[\#0b101d\]\/90,
+html.light-mode.kintsugi-mode .bg-\[\#0b1120\],
+html.light-mode.kintsugi-mode .bg-\[\#0b1120\]\/95,
+html.light-mode.kintsugi-mode .bg-\[\#0b1220\],
+html.light-mode.kintsugi-mode .bg-\[\#0b1220\]\/95,
+html.light-mode.kintsugi-mode .bg-\[\#0c0e14\],
+html.light-mode.kintsugi-mode .bg-\[\#0c1017\],
+html.light-mode.kintsugi-mode .bg-\[\#0c1019\],
+html.light-mode.kintsugi-mode .bg-\[\#0c1019\]\/90,
+html.light-mode.kintsugi-mode .bg-\[\#0c101a\],
+html.light-mode.kintsugi-mode .bg-\[\#0c121e\],
+html.light-mode.kintsugi-mode .bg-\[\#0c121e\]\/95,
+html.light-mode.kintsugi-mode .bg-\[\#0d111a\],
+html.light-mode.kintsugi-mode .bg-\[\#0d1219\],
+html.light-mode.kintsugi-mode .bg-\[\#0d121c\],
+html.light-mode.kintsugi-mode .bg-\[\#0d121c\]\/95,
+html.light-mode.kintsugi-mode .bg-\[\#0e121a\],
+html.light-mode.kintsugi-mode .bg-\[\#0e1322\],
+html.light-mode.kintsugi-mode .bg-\[\#0e1420\],
+html.light-mode.kintsugi-mode .bg-\[\#0f172a\],
+html.light-mode.kintsugi-mode .bg-\[\#111624\],
+html.light-mode.kintsugi-mode .bg-\[\#121624\],
+html.light-mode.kintsugi-mode .bg-\[\#151922\],
+html.light-mode.kintsugi-mode .bg-\[\#161618\],
+html.light-mode.kintsugi-mode .bg-\[\#161d30\],
+html.light-mode.kintsugi-mode .bg-\[\#18191a\],
+html.light-mode.kintsugi-mode .bg-\[\#1a1b1e\],
+html.light-mode.kintsugi-mode .bg-\[\#1e2536\],
+html.light-mode.kintsugi-mode .bg-\[\#1e293b\],
+html.light-mode.kintsugi-mode .bg-\[\#1f1f1f\],
+html.light-mode.kintsugi-mode .bg-\[\#1f1f23\],
+html.light-mode.kintsugi-mode .bg-slate-950,
+html.light-mode.kintsugi-mode .bg-slate-900,
+html.light-mode.kintsugi-mode .bg-slate-800 {
+  background-color: rgba(255, 253, 248, 0.80) !important;
+  color: #23201C;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  border-color: rgba(182, 132, 39, 0.22);
+}
+
+/* Solid porcelain dropdown menus & modals (higher opacity for razor-sharp readability) */
+html.light-mode.kintsugi-mode .absolute.bg-\[\#0a0e14\],
+html.light-mode.kintsugi-mode .absolute.bg-\[\#0a0e16\]\/95,
+html.light-mode.kintsugi-mode .fixed .bg-\[\#0b1019\],
+html.light-mode.kintsugi-mode .fixed .bg-\[\#0c0e14\],
+html.light-mode.kintsugi-mode .fixed .bg-\[\#0e121a\],
+html.light-mode.kintsugi-mode .bg-\[\#0d121c\]\/95 {
+  background-color: rgba(252, 249, 242, 0.97) !important;
+  border-color: rgba(182, 132, 39, 0.30) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 24px 54px -20px rgba(35, 32, 28, 0.20),
+    0 6px 18px -8px rgba(182, 132, 39, 0.16) !important;
+}
+
+/* Subtle warm ceramic translucent layers (replacing muted #cbc7bf / #beb9b0 / #b1aca2) */
+html.light-mode.kintsugi-mode .bg-white\/\[0\.01\],
+html.light-mode.kintsugi-mode .bg-white\/\[0\.015\],
+html.light-mode.kintsugi-mode .bg-white\/\[0\.02\],
+html.light-mode.kintsugi-mode .bg-white\/\[0\.03\],
+html.light-mode.kintsugi-mode .bg-white\/\[0\.04\] {
+  background-color: rgba(255, 253, 248, 0.78) !important;
+}
+
+html.light-mode.kintsugi-mode .bg-white\/5,
+html.light-mode.kintsugi-mode .bg-white\/\[0\.05\],
+html.light-mode.kintsugi-mode .bg-white\/\[0\.06\],
+html.light-mode.kintsugi-mode .bg-white\/\[0\.07\],
+html.light-mode.kintsugi-mode .bg-white\/\[0\.08\] {
+  background-color: rgba(244, 239, 228, 0.78) !important;
+}
+
+html.light-mode.kintsugi-mode .bg-white\/10,
+html.light-mode.kintsugi-mode .bg-white\/\[0\.12\],
+html.light-mode.kintsugi-mode .bg-white\/15,
+html.light-mode.kintsugi-mode .bg-white\/20 {
+  background-color: rgba(235, 227, 211, 0.86) !important;
+}
+
+html.light-mode.kintsugi-mode .bg-white:not(.toggle-knob) {
+  background-color: #FFFDF8 !important;
+}
+
+html.light-mode.kintsugi-mode .hover\:bg-white\/5:hover,
+html.light-mode.kintsugi-mode .hover\:bg-white\/10:hover {
+  background-color: rgba(212, 164, 62, 0.14) !important;
+}
+
+/* Soft inner dark wells (non-overlay) -> recessed warm washi ivory */
+html.light-mode.kintsugi-mode .bg-black\/20:not(.fixed),
+html.light-mode.kintsugi-mode .bg-black\/25:not(.fixed),
+html.light-mode.kintsugi-mode .bg-black\/30:not(.fixed),
+html.light-mode.kintsugi-mode .bg-black\/40:not(.fixed) {
+  background-color: rgba(239, 233, 220, 0.72) !important;
+}
+
+/* Full-screen dialog overlays: warm sumi-tinted veil */
+html.light-mode.kintsugi-mode .fixed.bg-black\/60,
+html.light-mode.kintsugi-mode .fixed.bg-black\/70,
+html.light-mode.kintsugi-mode .fixed.bg-black\/75,
+html.light-mode.kintsugi-mode .fixed.bg-black\/80,
+html.light-mode.kintsugi-mode .fixed.bg-black\/85,
+html.light-mode.kintsugi-mode .fixed.bg-black\/90 {
+  background-color: rgba(35, 32, 28, 0.42) !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+/* Toggle controls -> antique ceramic track & gilded porcelain knob */
+html.light-mode.kintsugi-mode .toggle-track-off {
+  background-color: #D7CEBD !important;
+}
+
+html.light-mode.kintsugi-mode .toggle-knob {
+  background-color: #FFFDF8 !important;
+  box-shadow:
+    0 1px 3px rgba(35, 32, 28, 0.24),
+    0 0 0 1px rgba(182, 132, 39, 0.22) !important;
+}
+
+/* Studio Calendar surfaces -> crisp porcelain calendar cells */
+html.light-mode.kintsugi-mode .bg-\[\#131314\]\/80 {
+  background-color: rgba(242, 236, 224, 0.72) !important;
+  color: #6B6051;
+}
+
+html.light-mode.kintsugi-mode .bg-\[\#282a2c\],
+html.light-mode.kintsugi-mode .bg-\[\#282a2c\]\/50,
+html.light-mode.kintsugi-mode .bg-\[\#282a2c\]\/60 {
+  background-color: rgba(244, 239, 228, 0.85) !important;
+  color: #23201C;
+}
+
+html.light-mode.kintsugi-mode .bg-\[\#303134\],
+html.light-mode.kintsugi-mode .bg-\[\#323639\],
+html.light-mode.kintsugi-mode .bg-\[\#3c4043\],
+html.light-mode.kintsugi-mode .hover\:bg-\[\#303134\]:hover,
+html.light-mode.kintsugi-mode .hover\:bg-\[\#3c4043\]:hover {
+  background-color: #E7DECE !important;
+  color: #23201C;
+}
+
+html.light-mode.kintsugi-mode .border-\[\#3c4043\],
+html.light-mode.kintsugi-mode .border-\[\#5f6368\] {
+  border-color: rgba(182, 132, 39, 0.24) !important;
+}
+
+html.light-mode.kintsugi-mode .text-\[\#e8eaed\] {
+  color: #23201C !important;
+}
+
+html.light-mode.kintsugi-mode .text-\[\#9aa0a6\],
+html.light-mode.kintsugi-mode .text-\[\#5f6368\] {
+  color: #5C5346 !important;
+}
+
+html.light-mode.kintsugi-mode .text-\[\#8ab4f8\],
+html.light-mode.kintsugi-mode .text-\[\#4285f4\] {
+  color: #1D4ED8 !important;
+}
+
+/* Studio Calendar draggable event pill count */
+html.light-mode.kintsugi-mode .studio-calendar-theme [draggable="true"] .bg-black\/30,
+html.light-mode.kintsugi-mode .studio-calendar-theme [draggable="true"] .bg-black\/20 {
+  background-color: rgba(35, 32, 28, 0.34) !important;
+  color: #FFFDF8 !important;
+}
+
+/* ----------------------------------------------------------------------------
+   6. DARK GRADIENT CARDS & SEMANTIC BANNERS -> LUMINOUS PORCELAIN TINTS
+   ---------------------------------------------------------------------------- */
+html.light-mode.kintsugi-mode .from-\[\#0a0e18\],
+html.light-mode.kintsugi-mode .from-\[\#0c101a\],
+html.light-mode.kintsugi-mode .from-\[\#0c1628\],
+html.light-mode.kintsugi-mode .from-\[\#120c06\],
+html.light-mode.kintsugi-mode .from-\[\#1b0f24\],
+html.light-mode.kintsugi-mode .from-\[\#1d120a\],
+html.light-mode.kintsugi-mode .from-slate-950,
+html.light-mode.kintsugi-mode .bg-gradient-to-br.from-\[\#0c101a\],
+html.light-mode.kintsugi-mode .bg-gradient-to-l.from-indigo-950\/35 {
+  background-image: linear-gradient(
+    135deg,
+    rgba(255, 253, 248, 0.94) 0%,
+    rgba(247, 241, 229, 0.86) 100%
+  ) !important;
+  background-color: #FFFDF8 !important;
+  color: #23201C;
+  border-color: rgba(182, 132, 39, 0.24);
+}
+
+/* Offline/neutral zinc buttons in UserManagement */
+html.light-mode.kintsugi-mode .bg-zinc-700 {
+  background-color: #5C5346 !important;
+  color: #FFFDF8 !important;
+}
+
+/* Semantic KPI / banner / 7-stage strip / row porcelain washes (translucent so Kintsugi veins shine through) */
+html.light-mode.kintsugi-mode .from-purple-950\/20,
+html.light-mode.kintsugi-mode .from-purple-950\/30,
+html.light-mode.kintsugi-mode .from-purple-950\/40,
+html.light-mode.kintsugi-mode .from-purple-950\/50,
+html.light-mode.kintsugi-mode .from-purple-950\/60,
+html.light-mode.kintsugi-mode .from-purple-950\/70,
+html.light-mode.kintsugi-mode .from-purple-900\/40,
+html.light-mode.kintsugi-mode .bg-purple-950\/10,
+html.light-mode.kintsugi-mode .bg-purple-950\/25,
+html.light-mode.kintsugi-mode .bg-purple-950\/50 {
+  background-image: linear-gradient(
+    135deg,
+    rgba(247, 241, 253, 0.80) 0%,
+    rgba(255, 253, 248, 0.76) 100%
+  ) !important;
+  background-color: rgba(246, 240, 252, 0.78) !important;
+  box-shadow: 0 6px 20px -14px rgba(107, 33, 168, 0.18) !important;
+}
+
+html.light-mode.kintsugi-mode .from-indigo-950\/50,
+html.light-mode.kintsugi-mode .from-indigo-950\/40,
+html.light-mode.kintsugi-mode .from-indigo-950\/35 {
+  background-image: linear-gradient(
+    135deg,
+    rgba(253, 247, 232, 0.82) 0%,
+    rgba(255, 253, 248, 0.76) 100%
+  ) !important;
+  background-color: rgba(252, 247, 233, 0.78) !important;
+  box-shadow: 0 6px 20px -14px rgba(182, 132, 39, 0.22) !important;
+}
+
+html.light-mode.kintsugi-mode .from-rose-950\/40,
+html.light-mode.kintsugi-mode .from-rose-950\/45,
+html.light-mode.kintsugi-mode .from-rose-950\/70,
+html.light-mode.kintsugi-mode .from-orange-950\/40,
+html.light-mode.kintsugi-mode .from-orange-950\/50,
+html.light-mode.kintsugi-mode .from-orange-950\/70,
+html.light-mode.kintsugi-mode .bg-rose-950\/40,
+html.light-mode.kintsugi-mode .bg-rose-950\/60,
+html.light-mode.kintsugi-mode .bg-rose-950\/90 {
+  background-image: linear-gradient(
+    135deg,
+    rgba(254, 242, 242, 0.82) 0%,
+    rgba(255, 253, 248, 0.76) 100%
+  ) !important;
+  background-color: rgba(253, 243, 242, 0.80) !important;
+  box-shadow: 0 6px 20px -14px rgba(159, 18, 57, 0.16) !important;
+}
+
+html.light-mode.kintsugi-mode .bg-rose-950\/10,
+html.light-mode.kintsugi-mode .bg-rose-950\/20,
+html.light-mode.kintsugi-mode .bg-rose-950\/30 {
+  background-color: rgba(254, 235, 235, 0.74) !important;
+}
+
+html.light-mode.kintsugi-mode .from-blue-950\/40,
+html.light-mode.kintsugi-mode .from-blue-950\/45,
+html.light-mode.kintsugi-mode .from-blue-950\/50,
+html.light-mode.kintsugi-mode .from-blue-950\/70,
+html.light-mode.kintsugi-mode .from-blue-900\/20,
+html.light-mode.kintsugi-mode .bg-blue-950,
+html.light-mode.kintsugi-mode .bg-blue-950\/10,
+html.light-mode.kintsugi-mode .bg-blue-950\/20,
+html.light-mode.kintsugi-mode .bg-blue-950\/30,
+html.light-mode.kintsugi-mode .bg-blue-950\/35,
+html.light-mode.kintsugi-mode .bg-blue-950\/40,
+html.light-mode.kintsugi-mode .bg-blue-950\/50 {
+  background-image: linear-gradient(
+    135deg,
+    rgba(239, 246, 255, 0.82) 0%,
+    rgba(255, 253, 248, 0.76) 100%
+  ) !important;
+  background-color: rgba(241, 246, 252, 0.78) !important;
+  box-shadow: 0 6px 20px -14px rgba(30, 64, 175, 0.16) !important;
+}
+
+html.light-mode.kintsugi-mode .from-cyan-950\/40,
+html.light-mode.kintsugi-mode .from-cyan-950\/45,
+html.light-mode.kintsugi-mode .from-cyan-950\/50,
+html.light-mode.kintsugi-mode .from-cyan-950\/70,
+html.light-mode.kintsugi-mode .from-teal-950\/50,
+html.light-mode.kintsugi-mode .bg-cyan-950\/20,
+html.light-mode.kintsugi-mode .bg-cyan-950\/40,
+html.light-mode.kintsugi-mode .bg-cyan-950\/60,
+html.light-mode.kintsugi-mode .bg-cyan-950\/30,
+html.light-mode.kintsugi-mode .bg-cyan-950\/15,
+html.light-mode.kintsugi-mode .bg-cyan-800\/30 {
+  background-image: linear-gradient(
+    135deg,
+    rgba(236, 252, 252, 0.82) 0%,
+    rgba(255, 253, 248, 0.76) 100%
+  ) !important;
+  background-color: rgba(239, 248, 248, 0.78) !important;
+  box-shadow: 0 6px 20px -14px rgba(14, 116, 144, 0.16) !important;
+}
+
+html.light-mode.kintsugi-mode .from-emerald-950\/40,
+html.light-mode.kintsugi-mode .from-emerald-950\/45,
+html.light-mode.kintsugi-mode .from-emerald-950\/50,
+html.light-mode.kintsugi-mode .from-emerald-950\/70,
+html.light-mode.kintsugi-mode .bg-emerald-950\/20,
+html.light-mode.kintsugi-mode .bg-emerald-950\/30,
+html.light-mode.kintsugi-mode .bg-emerald-950\/35,
+html.light-mode.kintsugi-mode .bg-emerald-950\/50,
+html.light-mode.kintsugi-mode .bg-emerald-950\/40,
+html.light-mode.kintsugi-mode .bg-emerald-900\/50,
+html.light-mode.kintsugi-mode .bg-emerald-900\/60,
+html.light-mode.kintsugi-mode .bg-emerald-800\/30,
+html.light-mode.kintsugi-mode .from-\[\#061e14\],
+html.light-mode.kintsugi-mode .bg-\[\#061e14\]\/95 {
+  background-image: linear-gradient(
+    135deg,
+    rgba(236, 251, 244, 0.82) 0%,
+    rgba(255, 253, 248, 0.78) 100%
+  ) !important;
+  background-color: rgba(238, 249, 243, 0.80) !important;
+  border-color: rgba(5, 150, 105, 0.30) !important;
+  box-shadow: 0 8px 22px -14px rgba(6, 95, 70, 0.22) !important;
+}
+
+/* Keep text dark emerald on light emerald toast banners (overrides light-mode white text rule) */
+html.light-mode.kintsugi-mode .from-\[\#061e14\],
+html.light-mode.kintsugi-mode .from-\[\#061e14\] *:not(.text-emerald-400):not(.text-emerald-300) {
+  color: #064E3B !important;
+}
+
+html.light-mode.kintsugi-mode .from-amber-950\/40,
+html.light-mode.kintsugi-mode .from-amber-950\/45,
+html.light-mode.kintsugi-mode .from-amber-950\/70,
+html.light-mode.kintsugi-mode .bg-amber-950\/20,
+html.light-mode.kintsugi-mode .bg-amber-950\/25,
+html.light-mode.kintsugi-mode .bg-amber-950\/40,
+html.light-mode.kintsugi-mode .bg-amber-950\/50,
+html.light-mode.kintsugi-mode .bg-amber-900\/30,
+html.light-mode.kintsugi-mode .bg-amber-900\/65 {
+  background-image: linear-gradient(
+    135deg,
+    rgba(254, 247, 224, 0.84) 0%,
+    rgba(255, 253, 248, 0.78) 100%
+  ) !important;
+  background-color: rgba(252, 246, 227, 0.80) !important;
+  box-shadow: 0 6px 20px -14px rgba(180, 120, 20, 0.20) !important;
+}
+
+/* Marag3at top purple mode banner -> royal plum lacquered with gold seam */
+html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 {
+  background-image: linear-gradient(
+    90deg,
+    rgba(76, 29, 149, 0.95) 0%,
+    rgba(107, 33, 168, 0.95) 50%,
+    rgba(76, 29, 149, 0.95) 100%
+  ) !important;
+  border-bottom: 1.5px solid rgba(212, 164, 62, 0.65) !important;
+  box-shadow: 0 6px 20px -12px rgba(88, 28, 135, 0.45) !important;
+}
+
+html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 .text-white,
+html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 .text-indigo-100\/80 {
+  color: #FFFDF8 !important;
+}
+
+/* Marag3at banner "العودة للنظام الرئيسي" button -> exact burnished gold match to + ADD ENTRY */
+html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 a[href="/"] {
+  position: relative;
+  overflow: hidden;
+  background-color: #9A6E1C !important;
+  background-image: linear-gradient(135deg, #8A6015 0%, #B68427 52%, #C9962E 100%) !important;
+  color: #FFFFFF !important;
+  border: 1px solid rgba(242, 219, 150, 0.62) !important;
+  box-shadow:
+    0 1px 0 rgba(247, 224, 152, 0.48) inset,
+    0 8px 20px -8px rgba(35, 32, 28, 0.42) !important;
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms ease,
+    border-color 220ms ease !important;
+}
+
+html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 a[href="/"] > * {
+  position: relative;
+  z-index: 2;
+  color: #FFFFFF !important;
+}
+
+html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 a[href="/"]:hover {
+  background-image: linear-gradient(135deg, #7C5512 0%, #A97920 50%, #C6922B 100%) !important;
+  border-color: rgba(250, 232, 174, 0.85) !important;
+  box-shadow:
+    0 1px 0 rgba(250, 232, 174, 0.62) inset,
+    0 12px 24px -8px rgba(182, 132, 39, 0.56) !important;
+  transform: translateY(-1px) scale(1.02);
+}
+
+html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 a[href="/"]:active {
+  transform: scale(0.97);
+}
+
+html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 a[href="/"]::after {
+  content: '';
+  position: absolute;
+  inset: -25% auto -25% 0;
+  width: 46%;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 250, 230, 0) 0%,
+    rgba(255, 248, 212, 0.44) 50%,
+    rgba(255, 250, 230, 0) 100%
+  );
+  animation: kintsugi-gold-sheen 4.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+/* Sidebar Marag3at return button & badge -> crisp royal-lavender porcelain + gold hairline */
+html.light-mode.kintsugi-mode aside button[title="أرجع للتجميعات والريلز"] {
+  position: relative;
+  overflow: hidden;
+  background-image: linear-gradient(
+    135deg,
+    rgba(247, 241, 253, 0.94) 0%,
+    rgba(255, 252, 245, 0.94) 100%
+  ) !important;
+  background-color: #F8F3FC !important;
+  border-color: rgba(182, 132, 39, 0.36) !important;
+  color: #581C87 !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.88) inset,
+    0 4px 12px -8px rgba(107, 33, 168, 0.22) !important;
+}
+
+html.light-mode.kintsugi-mode aside button[title="أرجع للتجميعات والريلز"]:hover {
+  background-image: linear-gradient(
+    135deg,
+    #8A6015 0%,
+    #B68427 52%,
+    #C9962E 100%
+  ) !important;
+  border-color: rgba(242, 219, 150, 0.65) !important;
+  color: #FFFFFF !important;
+  box-shadow:
+    0 1px 0 rgba(247, 224, 152, 0.45) inset,
+    0 8px 18px -8px rgba(182, 132, 39, 0.46) !important;
+}
+
+html.light-mode.kintsugi-mode aside button[title="أرجع للتجميعات والريلز"]:hover svg,
+html.light-mode.kintsugi-mode aside button[title="أرجع للتجميعات والريلز"]:hover span {
+  color: #FFFFFF !important;
+}
+
+/* ----------------------------------------------------------------------------
+   7. DELICATE CHAMPAGNE-GOLD HAIRLINES & DIVIDERS
+   ---------------------------------------------------------------------------- */
+html.light-mode.kintsugi-mode .border-white\/5,
+html.light-mode.kintsugi-mode .border-white\/10,
+html.light-mode.kintsugi-mode .border-white\/15,
+html.light-mode.kintsugi-mode .border-white\/20,
+html.light-mode.kintsugi-mode .border-white\/25,
+html.light-mode.kintsugi-mode .border-white\/30,
+html.light-mode.kintsugi-mode .border-white\/\[0\.02\],
+html.light-mode.kintsugi-mode .border-white\/\[0\.03\],
+html.light-mode.kintsugi-mode .border-white\/\[0\.04\],
+html.light-mode.kintsugi-mode .border-white\/\[0\.05\],
+html.light-mode.kintsugi-mode .border-white\/\[0\.06\],
+html.light-mode.kintsugi-mode .border-white\/\[0\.08\],
+html.light-mode.kintsugi-mode .border-white\/\[0\.1\] {
+  border-color: rgba(182, 132, 39, 0.22) !important;
+}
+
+html.light-mode.kintsugi-mode .divide-white\/5 > :not([hidden]) ~ :not([hidden]),
+html.light-mode.kintsugi-mode .divide-white\/\[0\.02\] > :not([hidden]) ~ :not([hidden]),
+html.light-mode.kintsugi-mode .divide-white\/\[0\.03\] > :not([hidden]) ~ :not([hidden]),
+html.light-mode.kintsugi-mode .divide-white\/\[0\.04\] > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(182, 132, 39, 0.16) !important;
+}
+
+/* Soften neon shadows -> delicate warm gold-tinted ceramic elevation */
+html.light-mode.kintsugi-mode [class*="shadow-[0_0_"] {
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.78) inset,
+    0 8px 22px -12px rgba(182, 132, 39, 0.22),
+    0 2px 6px rgba(35, 32, 28, 0.05) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   8. INTERACTIVE CARDS, BUTTONS & GOLDEN HOVER AURA
+   ---------------------------------------------------------------------------- */
+html.light-mode.kintsugi-mode .rounded-3xl,
+html.light-mode.kintsugi-mode .rounded-2xl {
+  transition:
+    border-color 260ms ease,
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 240ms ease;
+}
+
+/* Smooth hover lift + golden aura border on clickable KPI & dashboard cards */
+html.light-mode.kintsugi-mode button.rounded-3xl,
+html.light-mode.kintsugi-mode button.rounded-2xl,
+html.light-mode.kintsugi-mode a.rounded-3xl,
+html.light-mode.kintsugi-mode a.rounded-2xl,
+html.light-mode.kintsugi-mode .kintsugi-card-glow {
+  position: relative;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 260ms ease,
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 240ms ease;
+}
+
+html.light-mode.kintsugi-mode button.rounded-3xl:hover:not(:disabled),
+html.light-mode.kintsugi-mode button.rounded-2xl:hover:not(:disabled),
+html.light-mode.kintsugi-mode a.rounded-3xl:hover,
+html.light-mode.kintsugi-mode a.rounded-2xl:hover,
+html.light-mode.kintsugi-mode .kintsugi-card-glow:hover {
+  border-color: rgba(182, 132, 39, 0.50) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 12px 28px -12px rgba(182, 132, 39, 0.30),
+    0 0 0 1px rgba(212, 164, 62, 0.22) !important;
+  transform: translateY(-1.5px);
+}
+
+/* Primary & Indigo buttons -> burnished antique gold lacquer with gliding glint */
+html.light-mode.kintsugi-mode .btn-primary,
+html.light-mode.kintsugi-mode .bg-primary,
+html.light-mode.kintsugi-mode .bg-indigo-500,
+html.light-mode.kintsugi-mode .bg-indigo-600 {
+  background-color: #9A6E1C !important;
+  background-image: linear-gradient(135deg, #8A6015 0%, #B68427 52%, #C9962E 100%) !important;
+  color: #FFFDF8 !important;
+  border-color: rgba(140, 98, 24, 0.45) !important;
+  box-shadow:
+    0 1px 0 rgba(247, 224, 152, 0.45) inset,
+    0 8px 20px -8px rgba(140, 98, 24, 0.46) !important;
+}
+
+html.light-mode.kintsugi-mode .btn-primary:hover,
+html.light-mode.kintsugi-mode .bg-primary:hover,
+html.light-mode.kintsugi-mode .bg-indigo-600:hover {
+  background-image: linear-gradient(135deg, #7C5512 0%, #A97920 50%, #C6922B 100%) !important;
+  box-shadow:
+    0 1px 0 rgba(250, 232, 174, 0.58) inset,
+    0 12px 26px -8px rgba(182, 132, 39, 0.56) !important;
+}
+
+html.light-mode.kintsugi-mode .btn-primary > * {
+  position: relative;
+  z-index: 2;
+}
+
+html.light-mode.kintsugi-mode .btn-primary::after {
+  content: '';
+  position: absolute;
+  inset: -25% auto -25% 0;
+  width: 46%;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 250, 230, 0) 0%,
+    rgba(255, 248, 212, 0.44) 50%,
+    rgba(255, 250, 230, 0) 100%
+  );
+  animation: kintsugi-gold-sheen 4.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+html.light-mode.kintsugi-mode .btn-primary:hover::after,
+html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 a[href="/"]:hover::after {
+  animation: kintsugi-gold-sheen 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Vibrant porcelain-tuned solid semantic buttons/pills (WCAG AA with white text) */
+html.light-mode.kintsugi-mode .bg-emerald-500,
+html.light-mode.kintsugi-mode .bg-emerald-600 {
+  background-color: #0F7653 !important;
+}
+html.light-mode.kintsugi-mode .bg-rose-500,
+html.light-mode.kintsugi-mode .bg-rose-600 {
+  background-color: #BE284B !important;
+}
+html.light-mode.kintsugi-mode .bg-amber-500,
+html.light-mode.kintsugi-mode .bg-amber-600 {
+  background-color: #B46A0B !important;
+}
+html.light-mode.kintsugi-mode .bg-orange-500,
+html.light-mode.kintsugi-mode .bg-orange-600 {
+  background-color: #C24E12 !important;
+}
+html.light-mode.kintsugi-mode .bg-blue-500,
+html.light-mode.kintsugi-mode .bg-blue-600 {
+  background-color: #1D56A3 !important;
+}
+html.light-mode.kintsugi-mode .bg-purple-500,
+html.light-mode.kintsugi-mode .bg-purple-600 {
+  background-color: #70299E !important;
+}
+html.light-mode.kintsugi-mode .bg-cyan-500,
+html.light-mode.kintsugi-mode .bg-cyan-600 {
+  background-color: #0E6F88 !important;
+}
+
+/* Preserve crisp ivory-white text on all solid semantic badges, gradients & buttons
+   (covers both same-element `.bg-X.text-white` and descendant `.bg-X .text-white`) */
+html.light-mode.kintsugi-mode :is(
+  .btn-primary,
+  .bg-primary,
+  .bg-primary\/95,
+  .bg-indigo-600, .bg-indigo-500,
+  .bg-blue-600, .bg-blue-500,
+  .bg-emerald-600, .bg-emerald-500,
+  .bg-teal-600, .bg-teal-500,
+  .bg-rose-600, .bg-rose-500,
+  .bg-red-600, .bg-red-500,
+  .bg-orange-600, .bg-orange-500,
+  .bg-amber-600, .bg-amber-500,
+  .bg-purple-600, .bg-purple-500,
+  .bg-violet-600, .bg-violet-500,
+  .bg-pink-600, .bg-pink-500,
+  .bg-cyan-600, .bg-cyan-500,
+  .bg-sky-600, .bg-sky-500,
+  .bg-\[\#2e5e2e\],
+  .bg-\[\#1a73e8\],
+  .from-primary,
+  .from-blue-600, .from-blue-500,
+  .from-indigo-600, .from-indigo-500,
+  .from-purple-600, .from-purple-500,
+  .from-emerald-600, .from-emerald-500,
+  .from-teal-600,
+  .from-rose-600, .from-rose-500,
+  .from-red-600,
+  .from-amber-600, .from-amber-500,
+  .from-orange-600, .from-orange-500,
+  .from-cyan-600, .from-cyan-500,
+  .from-pink-600,
+  .from-violet-600,
+  .studio-calendar-theme [draggable="true"]
+) {
+  color: #FFFDF8;
+}
+
+html.light-mode.kintsugi-mode :is(
+  .btn-primary,
+  .btn-primary *,
+  .bg-primary,
+  .bg-primary\/95,
+  .bg-indigo-600, .bg-indigo-500,
+  .bg-blue-600, .bg-blue-500,
+  .bg-emerald-600, .bg-emerald-500,
+  .bg-teal-600, .bg-teal-500,
+  .bg-rose-600, .bg-rose-500,
+  .bg-red-600, .bg-red-500,
+  .bg-orange-600, .bg-orange-500,
+  .bg-amber-600, .bg-amber-500,
+  .bg-purple-600, .bg-purple-500,
+  .bg-violet-600, .bg-violet-500,
+  .bg-pink-600, .bg-pink-500,
+  .bg-cyan-600, .bg-cyan-500,
+  .bg-sky-600, .bg-sky-500,
+  .bg-\[\#2e5e2e\],
+  .bg-\[\#1a73e8\],
+  .from-primary,
+  .from-blue-600, .from-blue-500,
+  .from-indigo-600, .from-indigo-500,
+  .from-purple-600, .from-purple-500,
+  .from-emerald-600, .from-emerald-500,
+  .from-teal-600,
+  .from-rose-600, .from-rose-500,
+  .from-red-600,
+  .from-amber-600, .from-amber-500,
+  .from-orange-600, .from-orange-500,
+  .from-cyan-600, .from-cyan-500,
+  .from-pink-600,
+  .from-violet-600,
+  .studio-calendar-theme [draggable="true"]
+):is(.text-white, .text-white\/95, .text-white\/90),
+html.light-mode.kintsugi-mode :is(
+  .btn-primary,
+  .bg-primary,
+  .bg-primary\/95,
+  .bg-indigo-600, .bg-indigo-500,
+  .bg-blue-600, .bg-blue-500,
+  .bg-emerald-600, .bg-emerald-500,
+  .bg-teal-600, .bg-teal-500,
+  .bg-rose-600, .bg-rose-500,
+  .bg-red-600, .bg-red-500,
+  .bg-orange-600, .bg-orange-500,
+  .bg-amber-600, .bg-amber-500,
+  .bg-purple-600, .bg-purple-500,
+  .bg-violet-600, .bg-violet-500,
+  .bg-pink-600, .bg-pink-500,
+  .bg-cyan-600, .bg-cyan-500,
+  .bg-sky-600, .bg-sky-500,
+  .bg-\[\#2e5e2e\],
+  .bg-\[\#1a73e8\],
+  .bg-\[\#0284c7\],
+  .bg-\[\#8e24aa\],
+  .bg-\[\#d93025\],
+  .bg-\[\#00897b\],
+  .bg-\[\#f4511e\],
+  .bg-\[\#e91e63\],
+  .bg-\[\#3f51b5\],
+  .bg-\[\#0b8043\],
+  .bg-\[\#1557b0\],
+  .from-primary,
+  .from-blue-600, .from-blue-500,
+  .from-indigo-600, .from-indigo-500,
+  .from-purple-600, .from-purple-500,
+  .from-emerald-600, .from-emerald-500,
+  .from-teal-600,
+  .from-rose-600, .from-rose-500,
+  .from-red-600,
+  .from-amber-600, .from-amber-500,
+  .from-orange-600, .from-orange-500,
+  .from-cyan-600, .from-cyan-500,
+  .from-pink-600,
+  .from-violet-600,
+  .studio-calendar-theme [draggable="true"]
+) :is(.text-white, .text-white\/95, .text-white\/90),
+html.light-mode.kintsugi-mode .hover\:bg-purple-600.hover\:text-white:hover,
+html.light-mode.kintsugi-mode .hover\:bg-rose-500.hover\:text-white:hover,
+html.light-mode.kintsugi-mode .hover\:bg-emerald-500.hover\:text-white:hover,
+html.light-mode.kintsugi-mode .hover\:bg-blue-600.hover\:text-white:hover {
+  color: #FFFDF8 !important;
+}
+
+/* Keep inner count/badge pills crisp inside solid colored buttons */
+html.light-mode.kintsugi-mode :is(
+  .btn-primary,
+  .bg-primary,
+  .bg-indigo-600, .bg-indigo-500,
+  .bg-blue-600, .bg-blue-500,
+  .bg-emerald-600, .bg-emerald-500,
+  .bg-teal-600, .bg-teal-500,
+  .bg-cyan-600, .bg-cyan-500,
+  .bg-sky-600, .bg-sky-500,
+  .bg-purple-600, .bg-purple-500,
+  .bg-violet-600, .bg-violet-500,
+  .bg-rose-600, .bg-rose-500,
+  .bg-red-600, .bg-red-500,
+  .bg-amber-600, .bg-amber-500,
+  .bg-orange-600, .bg-orange-500
+) :is(.bg-black\/20, .bg-black\/25, .bg-black\/30, .bg-black\/40, .bg-white\/15, .bg-white\/20) {
+  background-color: rgba(35, 32, 28, 0.24) !important;
+  color: #FFFDF8 !important;
+}
+
+/* Soft semantic pill tint adjustments (clean against cream porcelain) */
+html.light-mode.kintsugi-mode .bg-emerald-500\/\[0\.22\],
+html.light-mode.kintsugi-mode .bg-emerald-500\/\[0\.08\] {
+  background-color: rgba(16, 185, 129, 0.12) !important;
+}
+
+html.light-mode.kintsugi-mode .bg-rose-500\/\[0\.09\],
+html.light-mode.kintsugi-mode .bg-rose-500\/\[0\.06\] {
+  background-color: rgba(225, 29, 72, 0.10) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   9. DATA TABLES, STICKY HEADERS & GOLDEN ROW HOVER
+   ---------------------------------------------------------------------------- */
+html.light-mode.kintsugi-mode .table-container {
+  background: rgba(255, 253, 248, 0.80) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+  border: 1px solid rgba(182, 132, 39, 0.26) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 18px 42px -24px rgba(140, 98, 24, 0.22),
+    0 4px 12px rgba(35, 32, 28, 0.04) !important;
+}
+
+html.light-mode.kintsugi-mode .table-container thead,
+html.light-mode.kintsugi-mode .table-container thead tr,
+html.light-mode.kintsugi-mode .table-container thead th,
+html.light-mode.kintsugi-mode .th-style,
+html.light-mode.kintsugi-mode .bg-\[\#0c1222\],
+html.light-mode.kintsugi-mode .bg-\[\#0c1222\]\/95 {
+  background-color: #F4EFE3 !important;
+  color: #23201C !important;
+  border-bottom: 1.5px solid rgba(182, 132, 39, 0.34) !important;
+}
+
+html.light-mode.kintsugi-mode .table-container thead th,
+html.light-mode.kintsugi-mode .th-style {
+  background-image: linear-gradient(
+    180deg,
+    #FBF8F1 0%,
+    #F2EBDC 100%
+  ) !important;
+  letter-spacing: 0.06em;
+}
+
+html.light-mode.kintsugi-mode tbody tr {
+  border-color: rgba(182, 132, 39, 0.14) !important;
+  transition: background-color 200ms ease, box-shadow 220ms ease;
+}
+
+html.light-mode.kintsugi-mode tr.row-hover:hover,
+html.light-mode.kintsugi-mode .row-hover:hover {
+  background-color: rgba(212, 164, 62, 0.10) !important;
+  box-shadow: inset 3px 0 0 #C9962E, inset -3px 0 0 rgba(212, 164, 62, 0.35) !important;
+}
+
+/* Canceled row in Kintsugi: calm rose-porcelain wash with crisp crimson strike */
+html.light-mode.kintsugi-mode .canceled-row {
+  background-color: rgba(190, 40, 75, 0.09) !important;
+  border-color: rgba(190, 40, 75, 0.30) !important;
+  color: #7F1D2D !important;
+}
+
+html.light-mode.kintsugi-mode .canceled-row:hover {
+  background-color: rgba(190, 40, 75, 0.14) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   10. INPUTS, SELECTS & TEXTAREAS (CRISP CERAMIC FIELDS)
+   ---------------------------------------------------------------------------- */
+html.light-mode.kintsugi-mode input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+html.light-mode.kintsugi-mode textarea,
+html.light-mode.kintsugi-mode select {
+  background-color: rgba(255, 253, 249, 0.94) !important;
+  color: #23201C !important;
+  border-color: rgba(182, 132, 39, 0.28) !important;
+  color-scheme: light !important;
+  transition: border-color 200ms ease, box-shadow 200ms ease, background-color 200ms ease;
+}
+
+html.light-mode.kintsugi-mode input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus,
+html.light-mode.kintsugi-mode textarea:focus,
+html.light-mode.kintsugi-mode select:focus {
+  border-color: #B68427 !important;
+  background-color: #FFFFFF !important;
+  box-shadow: 0 0 0 3px rgba(212, 164, 62, 0.20) !important;
+  outline: none !important;
+}
+
+html.light-mode.kintsugi-mode select option {
+  background-color: #FCF9F2 !important;
+  color: #23201C !important;
+}
+
+html.light-mode.kintsugi-mode input[type="range"] {
+  accent-color: #B68427 !important;
+}
+
+/* ----------------------------------------------------------------------------
+   11. TYPOGRAPHY & WCAG AA/AAA CONTRAST ON WARM IVORY
+   ---------------------------------------------------------------------------- */
+html.light-mode.kintsugi-mode .text-foreground,
+html.light-mode.kintsugi-mode .text-white,
+html.light-mode.kintsugi-mode .text-white\/95,
+html.light-mode.kintsugi-mode .text-white\/90,
+html.light-mode.kintsugi-mode .text-slate-100,
+html.light-mode.kintsugi-mode .text-slate-200 {
+  color: #23201C !important;
+}
+
+html.light-mode.kintsugi-mode .text-white\/80,
+html.light-mode.kintsugi-mode .text-white\/75,
+html.light-mode.kintsugi-mode .text-white\/70,
+html.light-mode.kintsugi-mode .text-slate-300,
+html.light-mode.kintsugi-mode .text-gray-300 {
+  color: #3D362D !important;
+}
+
+html.light-mode.kintsugi-mode .text-muted,
+html.light-mode.kintsugi-mode .text-muted-foreground,
+html.light-mode.kintsugi-mode .text-muted-foreground\/70,
+html.light-mode.kintsugi-mode .text-muted-foreground\/60,
+html.light-mode.kintsugi-mode .text-muted\/90,
+html.light-mode.kintsugi-mode .text-muted\/80,
+html.light-mode.kintsugi-mode .text-muted\/70,
+html.light-mode.kintsugi-mode .text-muted\/60,
+html.light-mode.kintsugi-mode .text-muted\/50,
+html.light-mode.kintsugi-mode .text-muted\/40,
+html.light-mode.kintsugi-mode .text-muted\/30,
+html.light-mode.kintsugi-mode .text-white\/60,
+html.light-mode.kintsugi-mode .text-white\/50,
+html.light-mode.kintsugi-mode .text-white\/40,
+html.light-mode.kintsugi-mode .text-slate-400,
+html.light-mode.kintsugi-mode .text-slate-500,
+html.light-mode.kintsugi-mode .text-gray-400 {
+  color: #5C5346 !important;
+}
+
+html.light-mode.kintsugi-mode .text-white\/30,
+html.light-mode.kintsugi-mode .text-white\/25,
+html.light-mode.kintsugi-mode .text-white\/20,
+html.light-mode.kintsugi-mode .text-white\/15,
+html.light-mode.kintsugi-mode .text-white\/10 {
+  color: #706556 !important;
+}
+
+html.light-mode.kintsugi-mode ::placeholder {
+  color: #776B5B !important;
+  opacity: 1 !important;
+}
+
+/* Primary & semantic accent text — rich, legible ink calibrated for #FBF9F4 */
+html.light-mode.kintsugi-mode .text-primary,
+html.light-mode.kintsugi-mode .text-primary\/80,
+html.light-mode.kintsugi-mode .text-indigo-300,
+html.light-mode.kintsugi-mode .text-indigo-400 {
+  color: #8C6218 !important;
+}
+
+html.light-mode.kintsugi-mode .text-emerald-50,
+html.light-mode.kintsugi-mode .text-emerald-100,
+html.light-mode.kintsugi-mode .text-emerald-200,
+html.light-mode.kintsugi-mode .text-emerald-200\/60,
+html.light-mode.kintsugi-mode .text-emerald-200\/70,
+html.light-mode.kintsugi-mode .text-emerald-300,
+html.light-mode.kintsugi-mode .text-emerald-300\/60,
+html.light-mode.kintsugi-mode .text-emerald-300\/80,
+html.light-mode.kintsugi-mode .text-emerald-300\/90,
+html.light-mode.kintsugi-mode .text-emerald-400,
+html.light-mode.kintsugi-mode .text-emerald-400\/50,
+html.light-mode.kintsugi-mode .text-emerald-400\/60,
+html.light-mode.kintsugi-mode .text-emerald-400\/70,
+html.light-mode.kintsugi-mode .text-emerald-400\/80,
+html.light-mode.kintsugi-mode .text-emerald-500\/60 {
+  color: #066045 !important;
+}
+
+html.light-mode.kintsugi-mode .text-amber-100,
+html.light-mode.kintsugi-mode .text-amber-100\/90,
+html.light-mode.kintsugi-mode .text-amber-200,
+html.light-mode.kintsugi-mode .text-amber-200\/70,
+html.light-mode.kintsugi-mode .text-amber-200\/80,
+html.light-mode.kintsugi-mode .text-amber-300,
+html.light-mode.kintsugi-mode .text-amber-300\/60,
+html.light-mode.kintsugi-mode .text-amber-300\/70,
+html.light-mode.kintsugi-mode .text-amber-300\/80,
+html.light-mode.kintsugi-mode .text-amber-300\/90,
+html.light-mode.kintsugi-mode .text-amber-400,
+html.light-mode.kintsugi-mode .text-amber-400\/80,
+html.light-mode.kintsugi-mode .text-amber-400\/90,
+html.light-mode.kintsugi-mode .text-amber-500 {
+  color: #9A4E0A !important;
+}
+
+html.light-mode.kintsugi-mode .text-rose-100,
+html.light-mode.kintsugi-mode .text-rose-100\/90,
+html.light-mode.kintsugi-mode .text-rose-200,
+html.light-mode.kintsugi-mode .text-rose-200\/70,
+html.light-mode.kintsugi-mode .text-rose-200\/80,
+html.light-mode.kintsugi-mode .text-rose-300,
+html.light-mode.kintsugi-mode .text-rose-300\/40,
+html.light-mode.kintsugi-mode .text-rose-300\/60,
+html.light-mode.kintsugi-mode .text-rose-300\/80,
+html.light-mode.kintsugi-mode .text-rose-300\/90,
+html.light-mode.kintsugi-mode .text-rose-400,
+html.light-mode.kintsugi-mode .text-rose-400\/80,
+html.light-mode.kintsugi-mode .text-rose-500 {
+  color: #9F1239 !important;
+}
+
+html.light-mode.kintsugi-mode .text-purple-50,
+html.light-mode.kintsugi-mode .text-purple-200,
+html.light-mode.kintsugi-mode .text-purple-200\/70,
+html.light-mode.kintsugi-mode .text-purple-200\/80,
+html.light-mode.kintsugi-mode .text-purple-300,
+html.light-mode.kintsugi-mode .text-purple-300\/60,
+html.light-mode.kintsugi-mode .text-purple-300\/80,
+html.light-mode.kintsugi-mode .text-purple-400,
+html.light-mode.kintsugi-mode .text-purple-500 {
+  color: #6B21A8 !important;
+}
+
+html.light-mode.kintsugi-mode .text-blue-50 {
+  color: #1E3A8A !important;
+}
+
+html.light-mode.kintsugi-mode .text-violet-300,
+html.light-mode.kintsugi-mode .text-violet-400 {
+  color: #5B21B6 !important;
+}
+
+html.light-mode.kintsugi-mode .text-cyan-200,
+html.light-mode.kintsugi-mode .text-cyan-200\/80,
+html.light-mode.kintsugi-mode .text-cyan-300,
+html.light-mode.kintsugi-mode .text-cyan-300\/60,
+html.light-mode.kintsugi-mode .text-cyan-300\/70,
+html.light-mode.kintsugi-mode .text-cyan-300\/80,
+html.light-mode.kintsugi-mode .text-cyan-400,
+html.light-mode.kintsugi-mode .text-cyan-400\/60,
+html.light-mode.kintsugi-mode .text-cyan-400\/80 {
+  color: #0E6278 !important;
+}
+
+/* ----------------------------------------------------------------------------
+   12. GOLD-LACQUER CUSTOM SCROLLBARS
+   ---------------------------------------------------------------------------- */
+html.light-mode.kintsugi-mode ::-webkit-scrollbar-track,
+html.light-mode.kintsugi-mode .top-scroll-track::-webkit-scrollbar-track,
+html.light-mode.kintsugi-mode .table-container::-webkit-scrollbar-track {
+  background: rgba(239, 233, 220, 0.72) !important;
+  border-radius: 9999px;
+}
+
+html.light-mode.kintsugi-mode ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #D4A43E, #B68427) !important;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 253, 248, 0.65);
+}
+
+html.light-mode.kintsugi-mode ::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #B68427, #8C6218) !important;
+}
+
+html.light-mode.kintsugi-mode .top-scroll-track::-webkit-scrollbar-thumb,
+html.light-mode.kintsugi-mode .table-container::-webkit-scrollbar-thumb {
+  background: linear-gradient(90deg, #8C6218, #D4A43E, #B68427) !important;
+  box-shadow: 0 0 8px rgba(182, 132, 39, 0.34) !important;
+}
+
+html.light-mode.kintsugi-mode .top-scroll-track::-webkit-scrollbar-thumb:hover,
+html.light-mode.kintsugi-mode .table-container::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(90deg, #7C5512, #E2B653, #9E711E) !important;
+  box-shadow: 0 0 12px rgba(212, 164, 62, 0.50) !important;
+}
+
+/* ----------------------------------------------------------------------------
+   13. 3-WAY THEME SEGMENTED PILL (WORKS IN DARK, LIGHT & KINTSUGI MODES)
+   ---------------------------------------------------------------------------- */
+.kintsugi-theme-switcher {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+html.light-mode .kintsugi-theme-switcher {
+  background: rgba(38, 28, 19, 0.07);
+  border-color: rgba(38, 28, 19, 0.14);
+}
+
+html.light-mode.kintsugi-mode .kintsugi-theme-switcher {
+  background: rgba(239, 233, 220, 0.80);
+  border-color: rgba(182, 132, 39, 0.26);
+  box-shadow: inset 0 1px 2px rgba(35, 32, 28, 0.05);
+}
+
+.kintsugi-theme-option {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.42rem 0.35rem;
+  border-radius: 0.65rem;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid transparent;
+  color: rgba(248, 250, 252, 0.65);
+  background: transparent;
+  transition:
+    color 220ms ease,
+    background-color 220ms ease,
+    border-color 220ms ease,
+    box-shadow 240ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.kintsugi-theme-option:hover {
+  color: rgba(248, 250, 252, 0.95);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.kintsugi-theme-option:active {
+  transform: scale(0.96);
+}
+
+html.light-mode .kintsugi-theme-option {
+  color: #52463c;
+}
+
+html.light-mode .kintsugi-theme-option:hover {
+  color: #1a140f;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+html.light-mode.kintsugi-mode .kintsugi-theme-option {
+  color: #5C5346;
+}
+
+html.light-mode.kintsugi-mode .kintsugi-theme-option:hover {
+  color: #23201C;
+  background: rgba(255, 253, 248, 0.65);
+}
+
+.kintsugi-theme-option-active {
+  background: rgba(99, 102, 241, 0.24);
+  border-color: rgba(129, 140, 248, 0.45);
+  color: #FFFFFF;
+  box-shadow: 0 4px 12px -4px rgba(99, 102, 241, 0.42);
+}
+
+html.light-mode .kintsugi-theme-option-active {
+  background: #e6e2db;
+  border-color: rgba(74, 55, 40, 0.28);
+  color: #1a140f;
+  box-shadow: 0 2px 8px -2px rgba(26, 20, 15, 0.16);
+}
+
+.kintsugi-theme-option-gold {
+  background-image: linear-gradient(135deg, #8C6218 0%, #B68427 48%, #D4A43E 100%) !important;
+  border-color: rgba(242, 219, 150, 0.65) !important;
+  color: #FFFDF8 !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 220, 0.52),
+    0 6px 16px -6px rgba(182, 132, 39, 0.55) !important;
+}
+
+.kintsugi-theme-option-gold::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 46%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 250, 230, 0) 0%,
+    rgba(255, 248, 212, 0.48) 50%,
+    rgba(255, 250, 230, 0) 100%
+  );
+  animation: kintsugi-gold-sheen 4.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+/* Reusable delicate gold seam line utility */
+.kintsugi-seam-line {
+  height: 1.5px;
+  background-image: linear-gradient(
+    90deg,
+    rgba(182, 132, 39, 0.08) 0%,
+    rgba(182, 132, 39, 0.36) 28%,
+    #F3DC97 50%,
+    rgba(212, 164, 62, 0.42) 68%,
+    rgba(182, 132, 39, 0.08) 100%
+  );
+  background-size: 220% 100%;
+  animation: kintsugi-seam-glint 6.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* ----------------------------------------------------------------------------
+   14. REDUCED MOTION ACCESSIBILITY
+   ---------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  html.light-mode.kintsugi-mode aside.glass-panel:not(.w-0)::after,
+  html.light-mode.kintsugi-mode main > header::after,
+  html.light-mode.kintsugi-mode .sidebar-active::after,
+  html.light-mode.kintsugi-mode .btn-primary::after,
+  html.light-mode.kintsugi-mode .btn-primary:hover::after,
+  html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 a[href="/"]::after,
+  html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 a[href="/"]:hover::after,
+  .kintsugi-theme-option-gold::after,
+  .kintsugi-seam-line {
+    animation: none !important;
+    background-position: 50% 50% !important;
+  }
+
+  .kintsugi-theme-option-gold::after,
+  html.light-mode.kintsugi-mode .btn-primary::after,
+  html.light-mode.kintsugi-mode main > div.from-indigo-700\/90 a[href="/"]::after {
+    opacity: 0 !important;
+  }
+
+  html.light-mode.kintsugi-mode .sidebar-glow:hover,
+  html.light-mode.kintsugi-mode button.rounded-3xl:hover:not(:disabled),
+  html.light-mode.kintsugi-mode button.rounded-2xl:hover:not(:disabled),
+  html.light-mode.kintsugi-mode a.rounded-3xl:hover,
+  html.light-mode.kintsugi-mode a.rounded-2xl:hover,
+  html.light-mode.kintsugi-mode .kintsugi-card-glow:hover {
+    transform: none !important;
+  }
+}

@@ -87,8 +87,13 @@ export const PreviewImage = ({ url }: { url: string }) => {
   );
 };
 
+const RECENT_HISTORY_COMMITS: Array<{ key: string; ts: number }> = [];
+
 export const HistoryInput = ({ itemKey, fieldKey, value, onChange, placeholder, updatedAt, updatedBy, fallbackAuthor, disabled, compact = false }: any) => {
   const { profile } = useAuth();
+  const isFocusedRef = useRef(false);
+  const hasUserEditedRef = useRef(false);
+  const prevIdentityRef = useRef(`${fieldKey || 'note'}|${itemKey || 'global'}`);
   
   const getLoggedInUserName = () => {
     if (profile?.name && profile.name.trim()) return profile.name.trim();
@@ -214,8 +219,15 @@ export const HistoryInput = ({ itemKey, fieldKey, value, onChange, placeholder, 
     return undefined;
   });
 
-  // Sync external value if it changes independently
+  // Sync external value if it changes independently (and reset if itemKey/fieldKey changes)
   useEffect(() => {
+    const curIdentity = `${fieldKey || 'note'}|${itemKey || 'global'}`;
+    if (prevIdentityRef.current !== curIdentity) {
+      prevIdentityRef.current = curIdentity;
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      hasUserEditedRef.current = false;
+      isFocusedRef.current = false;
+    }
     if (isUndoRedoRef.current) {
       isUndoRedoRef.current = false;
       return;
@@ -223,6 +235,7 @@ export const HistoryInput = ({ itemKey, fieldKey, value, onChange, placeholder, 
     const valStr = value || '';
     if (valStr !== localValue) {
       setLocalValue(valStr);
+      hasUserEditedRef.current = false;
     }
 
     const resolved = getResolvedExistingAuthor();
@@ -257,7 +270,7 @@ export const HistoryInput = ({ itemKey, fieldKey, value, onChange, placeholder, 
     } else {
       setCurrentIndex(0);
     }
-  }, [value, updatedBy, updatedAt, fallbackAuthor]);
+  }, [value, updatedBy, updatedAt, fallbackAuthor, itemKey, fieldKey]);
 
   // Auto-grow textarea height with buffer so text is never clipped
   useEffect(() => {
@@ -269,11 +282,32 @@ export const HistoryInput = ({ itemKey, fieldKey, value, onChange, placeholder, 
 
   const typingTimerRef = useRef<any>(null);
 
-  const commitValue = (newVal: string) => {
+  const commitValue = (newVal: string, requireUserEdit = false) => {
     if (disabled || isUndoRedoRef.current) return;
+    if (requireUserEdit && !hasUserEditedRef.current) return;
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     const trimmed = (newVal || '').trim();
-    if (trimmed === (value || '').trim() && history.length > 0 && history[currentIndex]?.text === trimmed) return;
+    if (trimmed === (value || '').trim() && history.length > 0 && history[currentIndex]?.text === trimmed) {
+      hasUserEditedRef.current = false;
+      return;
+    }
+
+    // Multi-row burst guard: block scripted/extension DOM form-restoration loops modifying 3+ different rows inside 1 second
+    const nowMs = Date.now();
+    const identity = `${fieldKey || 'note'}|${itemKey || 'global'}`;
+    while (RECENT_HISTORY_COMMITS.length > 0 && nowMs - RECENT_HISTORY_COMMITS[0].ts > 1000) {
+      RECENT_HISTORY_COMMITS.shift();
+    }
+    const distinctKeysInWindow = new Set(RECENT_HISTORY_COMMITS.map(c => c.key));
+    distinctKeysInWindow.add(identity);
+    if (distinctKeysInWindow.size >= 4) {
+      console.warn('[HistoryInput] Blocked suspicious automated multi-row note burst:', identity);
+      hasUserEditedRef.current = false;
+      setLocalValue(value || '');
+      return;
+    }
+    RECENT_HISTORY_COMMITS.push({ key: identity, ts: nowMs });
+    hasUserEditedRef.current = false;
 
     const nowIso = new Date().toISOString();
     const currentUser = getLoggedInUserName();
@@ -298,6 +332,13 @@ export const HistoryInput = ({ itemKey, fieldKey, value, onChange, placeholder, 
   };
 
   const handleChange = (e: any) => {
+    // Reject programmatic/extension input events when the user has not actually focused/edited this cell
+    const nativeTrusted = e?.nativeEvent?.isTrusted !== false;
+    const isDomFocused = typeof document !== 'undefined' && document.activeElement === textareaRef.current;
+    if (!nativeTrusted || (!isFocusedRef.current && !isDomFocused && !hasUserEditedRef.current)) {
+      return;
+    }
+    hasUserEditedRef.current = true;
     const val = e.target.value;
     setLocalValue(val);
     if (e.target) {
@@ -307,21 +348,23 @@ export const HistoryInput = ({ itemKey, fieldKey, value, onChange, placeholder, 
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     // Debounce 3500ms to avoid firing notifications and network requests while user is actively typing
     typingTimerRef.current = setTimeout(() => {
-      commitValue(val);
+      commitValue(val, true);
     }, 3500);
   };
 
   const handleBlur = () => {
+    isFocusedRef.current = false;
     if (isUndoRedoRef.current) return;
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
-    commitValue(localValue);
+    if (!hasUserEditedRef.current) return;
+    commitValue(localValue, true);
   };
 
   const handleKeyDown = (e: any) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
-      commitValue(localValue);
+      commitValue(localValue, true);
       e.currentTarget.blur();
     }
   };
@@ -404,9 +447,16 @@ export const HistoryInput = ({ itemKey, fieldKey, value, onChange, placeholder, 
       
       <textarea
         ref={textareaRef}
+        id={itemKey ? `note-${fieldKey || 'note'}-${String(itemKey)}` : undefined}
+        name={itemKey ? `note_${fieldKey || 'note'}_${String(itemKey)}` : undefined}
+        autoComplete="off"
+        data-lpignore="true"
+        data-1p-ignore="true"
+        data-form-type="other"
         rows={1}
         dir="auto"
         value={localValue}
+        onFocus={() => { isFocusedRef.current = true; }}
         onChange={handleChange}
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}

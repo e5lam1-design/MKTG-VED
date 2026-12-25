@@ -61,6 +61,14 @@ import {
   AlertTriangle,
   ExternalLink
 } from 'lucide-react';
+import {
+  isSoundAlertsEnabled,
+  setSoundAlertsEnabled,
+  unlockAudioContext,
+  shouldPlayAlertOnce,
+  playPriorityAlertSound,
+  playDoneAlertSound,
+} from './lib/soundAlert';
 import { useGoogleSheets } from './hooks/useGoogleSheets';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { PresenceProvider, usePresence } from './contexts/PresenceContext';
@@ -124,6 +132,7 @@ import {
   TAGME_DAILY_PRIORITY_LIMIT,
   getDefaultPhotographerByBranch
 } from './lib/dashboardUtils';
+import { resolveTeacherBranch } from './lib/teacherBranch';
 import {
   PreviewImage,
   HistoryInput,
@@ -778,7 +787,17 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
   const [bunnyLinkModal, setBunnyLinkModal] = useState<{ isOpen: boolean, itemKey: string, itemName: string, initialUrl: string } | null>(null);
   const [activeToast, setActiveToast] = useState<{ item: any, stage: { gid: string, label: string }, uniqueKey: string } | null>(null);
   const [marag3atRedirectToast, setMarag3atRedirectToast] = useState<{ id: string; itemName: string; stageLabel: string } | null>(null);
+  const [soundAlertsEnabled, setSoundAlertsEnabledState] = useState<boolean>(() => isSoundAlertsEnabled());
+  const [priorityAlertToast, setPriorityAlertToast] = useState<{ id: string; code: string; title: string; by: string; activeGid?: string } | null>(null);
   const [selectedForMerge, setSelectedForMerge] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (!priorityAlertToast) return;
+    const timer = setTimeout(() => {
+      setPriorityAlertToast(prev => (prev?.id === priorityAlertToast.id ? null : prev));
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, [priorityAlertToast]);
 
   // Enabled for ALL 9 Marag3at stage sheets (marag3at_j4_26..marag3at_s3_26); strictly false in normal Tagme3at mode
   const isMarag3atStagePilot = isMarag3atMode && Boolean(activeStageTableMap[activeGid]);
@@ -3452,6 +3471,32 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       }
     });
 
+    globalCh.on('broadcast', { event: 'reels_priority_alert' }, ({ payload }: any) => {
+      if (!payload?.alertId) return;
+      const alertId = String(payload.alertId);
+      if (!shouldPlayAlertOnce(alertId)) return;
+      playPriorityAlertSound();
+      const codeStr = String(payload.code || '').trim();
+      const byStr = String(payload.by || 'مستخدم').trim();
+      const titleStr = String(payload.title || codeStr).trim();
+      setPriorityAlertToast({
+        id: alertId,
+        code: codeStr,
+        title: titleStr,
+        by: byStr,
+        activeGid: payload.activeGid,
+      });
+      pushNotification({
+        id: alertId,
+        taskName: codeStr || titleStr,
+        message: `⚡ أولوية ريلز جديدة! ${codeStr} (بواسطة ${byStr})`,
+        type: 'priority',
+        from: byStr,
+        at: Date.now(),
+        read: false,
+      });
+    });
+
     globalCh.on('broadcast', { event: 'update' }, ({ payload }: any) => {
       const { itemKey, taskName, message, type, from, field, dict, altKeys, updatedItem } = payload;
       if (!from || from.toLowerCase() === profile.name.toLowerCase()) return;
@@ -5426,34 +5471,44 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  const filteredDataRef = useRef<any[]>([]);
+
   const handleApplyAutofill = async (colKey: string, startIdx: number, endIdx: number, value: any) => {
-    const data = Array.isArray(combinedData) ? combinedData : [];
+    if (['notes', 'editorNotes', 'creatorNotes'].includes(colKey)) {
+      return;
+    }
+
+    const activeList = Array.isArray(filteredDataRef.current) && filteredDataRef.current.length > 0
+      ? filteredDataRef.current
+      : (Array.isArray(combinedData) ? combinedData : []);
     const start = Math.min(startIdx, endIdx);
     const end = Math.max(startIdx, endIdx);
-    
-    const rowsToUpdate = data.slice(start, end + 1);
-    if (rowsToUpdate.length === 0) return;
 
-    // 1. Optimistic UI update (Instant feedback!)
-    setReelsDbRows(prev => {
-      const updated = [...prev];
-      for (let i = start; i <= end; i++) {
-        if (updated[i]) {
-          updated[i] = { ...updated[i], [colKey]: value };
-        }
-      }
-      return updated;
-    });
+    const rowsToUpdate = activeList.slice(start, end + 1);
+    if (rowsToUpdate.length === 0) return;
+    if (rowsToUpdate.length > 5) {
+      const ok = window.confirm(`هل تريد تطبيق التعبئة التلقائية على ${rowsToUpdate.length} صفاً؟`);
+      if (!ok) return;
+    }
+
+    const targetCodeSet = new Set<string>(
+      rowsToUpdate
+        .map((r: any) => String(r?.code || r?.id || r?.uniqueKey || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+
+    // 1. Optimistic UI update matched strictly by item code/id (never positional index)
+    setReelsDbRows(prev => prev.map((row: any) => {
+      const key = String(row?.code || row?.id || row?.uniqueKey || '').trim().toLowerCase();
+      return key && targetCodeSet.has(key) ? { ...row, [colKey]: value } : row;
+    }));
 
     setLiveData((prev: any[]) => {
       if (!Array.isArray(prev)) return prev;
-      const updated = [...prev];
-      for (let i = start; i <= end; i++) {
-        if (updated[i]) {
-          updated[i] = { ...updated[i], [colKey]: value };
-        }
-      }
-      return updated;
+      return prev.map((row: any) => {
+        const key = String(row?.code || row?.id || row?.uniqueKey || '').trim().toLowerCase();
+        return key && targetCodeSet.has(key) ? { ...row, [colKey]: value } : row;
+      });
     });
 
     // 2. Show instant success toast!
@@ -6332,6 +6387,33 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
           }
         }
 
+        // Priority Sound Alert (Rings locally + broadcasts to everyone on tasks:global)
+        if (
+          (activeGid === '1436746012' || activeGid === '1939073164') &&
+          changedFields?.includes('priority') &&
+          updatedItem.priority === true &&
+          prevItem?.priority !== true
+        ) {
+          const syncCode = String(updatedItem.code || oldCode || '').trim();
+          const alertId = `pri_${syncCode}_${Date.now()}`;
+          if (shouldPlayAlertOnce(alertId)) {
+            playPriorityAlertSound();
+          }
+          if (globalChannelRef.current) {
+            globalChannelRef.current.send({
+              type: 'broadcast',
+              event: 'reels_priority_alert',
+              payload: {
+                alertId,
+                code: syncCode,
+                title: updatedItem.script || syncCode,
+                by: profile?.name || 'مستخدم',
+                activeGid,
+              },
+            });
+          }
+        }
+
         // Telegram Notifications Trigger (Done / Edits)
         const currentEditor = updatedItem.editorCol || updatedItem.editor || '';
         const taskTitle = updatedItem.script || updatedItem.extraName || updatedItem.code || 'مهمة بدون عنوان';
@@ -6342,6 +6424,12 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
 
         // 1. Task Completed Notification
         if (updatedItem.done === true && prevItem?.done !== true) {
+          if (activeGid === '1436746012' || activeGid === '1939073164' || activeGid === '0') {
+            const doneSoundCode = taskCode || oldCode;
+            if (shouldPlayAlertOnce(`done_${doneSoundCode}`, 1500)) {
+              playDoneAlertSound();
+            }
+          }
           // Always notify the current logged-in user who just marked it Done (so they receive instant confirmation/testing alert!)
           getUserTelegramChatId(profile?.id, profile?.name).then(async (myChatId) => {
             if (myChatId) {
@@ -6913,7 +7001,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
         week: stageItem.week || 'أسبوع 1',
         date: stageItem.date || nowIso.split('T')[0],
         subject: stageItem.subject || 'عام',
-        branch: stageItem.branch || '',
+        branch: resolveTeacherBranch(stageItem.branch, stageItem.name || stageItem.filingName, tagmeDbRows),
         op_sheet: stageItem.opSheet || 'OP 26/27',
         is_tagme3a: true,
         delivered: false,
@@ -6950,10 +7038,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     } catch {}
 
     if (!skipMarag3at26Insert) {
-      const cleanBranch =
-        stageItem.branch && !stageItem.branch.includes('يوتيوب') && !stageItem.branch.includes('تجميعة')
-          ? stageItem.branch
-          : '';
+      const cleanBranch = resolveTeacherBranch(stageItem.branch, stageItem.name || stageItem.filingName, tagmeDbRows);
       const { error: mrgErr } = await supabase.from('marag3at_26').upsert([{
         unique_key: tgmKey,
         name: stageItem.name || '',
@@ -7054,11 +7139,15 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       name: item.name || '',
       filing_name: item.filingName || '---',
       op_sheet: item.opSheet || sheetLabel,
-      branch: (item.branch && !item.branch.includes('يوتيوب') && !item.branch.includes('تجميعة')) 
-        ? item.branch 
-        : (item.extra && !item.extra.includes('يوتيوب') && !item.extra.includes('تجميعة')) 
-        ? item.extra 
-        : '',
+      branch: resolveTeacherBranch(
+        (item.branch && !item.branch.includes('يوتيوب') && !item.branch.includes('تجميعة'))
+          ? item.branch
+          : (item.extra && !item.extra.includes('يوتيوب') && !item.extra.includes('تجميعة'))
+          ? item.extra
+          : '',
+        item.name || item.filingName,
+        tagmeDbRows
+      ),
       date: item.date || item.id || new Date().toISOString().split('T')[0],
       notes_marketing: item.notesMarketing || '',
       editor: item.editor || 'غير محدد',
@@ -7251,10 +7340,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     if (alreadyExists) return;
 
     const nowIso = new Date().toISOString();
-    const cleanBranch =
-      stageItem.branch && !stageItem.branch.includes('يوتيوب') && !stageItem.branch.includes('تجميعة')
-        ? stageItem.branch
-        : '';
+    const cleanBranch = resolveTeacherBranch(stageItem.branch, stageItem.name || stageItem.filingName, tagmeDbRows);
 
     const dbRecord = {
       unique_key: tgmKey,
@@ -7381,7 +7467,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       date: sample.date || new Date().toISOString().split('T')[0],
       subject: getSubjectFromFiling(combinedCodes),
       extra: '',
-      branch: '',
+      branch: resolveTeacherBranch('', combinedCodes, tagmeDbRows),
       opSheet: '2025/2026',
       check1: false,
       check2: false,
@@ -7512,7 +7598,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
       date: item.date || new Date().toISOString().split('T')[0],
       subject: getSubjectFromFiling(item.filingName),
       extra: '',
-      branch: '',
+      branch: resolveTeacherBranch('', item.filingName || item.name, tagmeDbRows),
       opSheet: '2025/2026',
       check1: false,
       check2: false,
@@ -8404,6 +8490,8 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
     return filtered;
   }, [combinedData, searchQuery, statusFilter, teacherFilter, yearFilter, termFilter, bypassYearTerm, colFilters, isOperations, isTagme3at, isStage, stageWeekFilter, sortBy, sortOrder, liveData, isMyTasksOnly, profile, currentUserName]);
 
+  filteredDataRef.current = filteredData;
+
   const sentinelRef = useRef<HTMLTableRowElement | null>(null);
 
   useEffect(() => {
@@ -9271,6 +9359,42 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
               <span className="font-mono font-black text-white">{onlineCount}</span>
               <span className="hidden md:inline text-[11px] text-emerald-300/80 group-hover:text-emerald-200">متصل الآن 🟢</span>
+            </button>
+
+            {/* Sound Alerts Toggle / Preview Button (Left-click: toggle + Priority ding, Right-click: preview Done chime) */}
+            <button
+              type="button"
+              onClick={() => {
+                unlockAudioContext();
+                const next = !soundAlertsEnabled;
+                setSoundAlertsEnabled(next);
+                setSoundAlertsEnabledState(next);
+                if (next) {
+                  playPriorityAlertSound(true);
+                  toast.success('🔊 تم تفعيل الصوت (تجربة نغمة الأولوية)');
+                } else {
+                  toast.success('🔇 تم كتم تنبيهات الصوت');
+                }
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                unlockAudioContext();
+                playDoneAlertSound(true);
+                toast.success('🔔 تجربة نغمة الإنجاز (Done)');
+              }}
+              className={`relative p-3.5 rounded-2xl border transition-all flex items-center justify-center cursor-pointer active:scale-95 ${
+                soundAlertsEnabled
+                  ? 'bg-purple-500/10 border-purple-500/35 text-purple-300 hover:bg-purple-500/20 shadow-[0_0_16px_rgba(168,85,247,0.2)]'
+                  : 'bg-white/[0.03] border-white/[0.08] text-white/35 hover:bg-white/[0.08] hover:text-white/70'
+              }`}
+              title={
+                soundAlertsEnabled
+                  ? 'تنبيهات الصوت مفعلة — اضغط لكتم الصوت (كليك يمين لتجربة صوت Done)'
+                  : 'تنبيهات الصوت مكتومة — اضغط للتفعيل وتجربة صوت الأولوية (كليك يمين لتجربة صوت Done)'
+              }
+              aria-label={soundAlertsEnabled ? 'كتم تنبيهات الصوت' : 'تفعيل تنبيهات الصوت'}
+            >
+              <span className="text-lg leading-none" aria-hidden="true">{soundAlertsEnabled ? '🔊' : '🔇'}</span>
             </button>
 
             {/* Personal Notifications Bell */}
@@ -11710,9 +11834,10 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                   return;
                 }
 
+                const autoBranch = resolveTeacherBranch(mergedItem.branch, mergedItem.name || combinedNames, tagmeDbRows);
                 const effectiveMergedItem = isMarag3atMode
-                  ? { ...mergedItem, isTagme3a: true }
-                  : mergedItem;
+                  ? { ...mergedItem, branch: autoBranch, isTagme3a: true }
+                  : { ...mergedItem, branch: autoBranch };
 
                 // 1. Insert to Supabase stage table
                 const targetTable = activeStageTableMap[targetStageGid];
@@ -12528,7 +12653,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                           index={idx} 
                           onUpdateShootingRow={handleUpdateShootingRow}
                           onToggleEditCheck={handleToggleEditCheck}
-                          liveData={liveData} 
+                          liveData={filteredData} 
                           optionsLists={cutsOptionsLists} 
                           autofillDrag={autofillDrag} 
                           setAutofillDrag={setAutofillDrag} 
@@ -12565,7 +12690,7 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                           }
                         }
                         const todayVePriorityCount = todayPriorityCodeSet.size;
-                        return <ShootingRow key={item.code || item.id || item.uniqueKey || idx} item={item} index={idx} activeGid={activeGid} onToggleFilmed={handleFilmedToggle} onToggleEditCheck={handleToggleEditCheck} loadingFilmedCode={loadingFilmedCode} onUpdateShootingRow={handleUpdateShootingRow} liveData={liveData} allReelsCodes={allReelsCodesSet} sequenceRegistry={sequenceRegistry} optionsLists={reelsOptionsLists} autofillDrag={autofillDrag} setAutofillDrag={setAutofillDrag} onApplyAutofill={handleApplyAutofill} activeCell={activeCell} setActiveCell={setActiveCell} toast={toast} isSubscribed={isSubscribed} onToggleSubscribe={toggleSubscribe} isSimple={activeGid === '1939073164' && veViewMode === 'SIMPLE'} publishedTasks={publishedTasks} sharedLinks={sharedLinks} onTogglePublish={handleTogglePublish} onUpdateSharedLink={handleUpdateSharedLink} noteAuthors={noteAuthors} canSetVePriority={todayVePriorityCount < todayVePriorityLimit} todayVePriorityCount={todayVePriorityCount} todayVePriorityLimit={todayVePriorityLimit} onVePriorityLimitBlocked={(blockedItem: any) => setVePriorityLimitModal({ isOpen: true, count: todayVePriorityCount, limit: todayVePriorityLimit, dayName: ARABIC_DAY_NAMES[todayDayIdx] || '', pendingItem: blockedItem })} />;
+                        return <ShootingRow key={item.code || item.id || item.uniqueKey || idx} item={item} index={idx} activeGid={activeGid} onToggleFilmed={handleFilmedToggle} onToggleEditCheck={handleToggleEditCheck} loadingFilmedCode={loadingFilmedCode} onUpdateShootingRow={handleUpdateShootingRow} liveData={filteredData} allReelsCodes={allReelsCodesSet} sequenceRegistry={sequenceRegistry} optionsLists={reelsOptionsLists} autofillDrag={autofillDrag} setAutofillDrag={setAutofillDrag} onApplyAutofill={handleApplyAutofill} activeCell={activeCell} setActiveCell={setActiveCell} toast={toast} isSubscribed={isSubscribed} onToggleSubscribe={toggleSubscribe} isSimple={activeGid === '1939073164' && veViewMode === 'SIMPLE'} publishedTasks={publishedTasks} sharedLinks={sharedLinks} onTogglePublish={handleTogglePublish} onUpdateSharedLink={handleUpdateSharedLink} noteAuthors={noteAuthors} canSetVePriority={todayVePriorityCount < todayVePriorityLimit} todayVePriorityCount={todayVePriorityCount} todayVePriorityLimit={todayVePriorityLimit} onVePriorityLimitBlocked={(blockedItem: any) => setVePriorityLimitModal({ isOpen: true, count: todayVePriorityCount, limit: todayVePriorityLimit, dayName: ARABIC_DAY_NAMES[todayDayIdx] || '', pendingItem: blockedItem })} />;
                       }
                       const stageRowKey = item.uniqueKey || generateKey(item);
                       const linkedMarag3atRow = isMarag3atStagePilot
@@ -12737,6 +12862,58 @@ export function App({ isDemoMode = false, isMarag3atMode = false }: { isDemoMode
                   title="إغلاق"
                 >
                   <XCircle size={20} />
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {priorityAlertToast && (
+            <motion.div
+              key={priorityAlertToast.id}
+              initial={{ opacity: 0, y: -30, scale: 0.92 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -24, scale: 0.92 }}
+              dir="rtl"
+              className="fixed top-6 left-1/2 -translate-x-1/2 z-[260] bg-gradient-to-r from-[#1e0b36] via-[#3b1266] to-[#1e0b36] border-2 border-purple-400/80 px-6 py-4 rounded-2xl shadow-[0_0_60px_rgba(168,85,247,0.75)] flex items-center gap-4 max-w-xl w-[94%] justify-between backdrop-blur-2xl text-white"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-purple-500/30 border border-purple-300/50 flex items-center justify-center text-xl shrink-0 animate-pulse shadow-[0_0_20px_rgba(168,85,247,0.55)]">
+                  ⚡
+                </div>
+                <div className="flex flex-col text-right min-w-0">
+                  <span className="text-sm md:text-base font-black text-white arabic-text leading-snug">
+                    ⚡ أولوية ريلز جديدة! {priorityAlertToast.code} (بواسطة {priorityAlertToast.by})
+                  </span>
+                  {priorityAlertToast.title && priorityAlertToast.title !== priorityAlertToast.code && (
+                    <span className="text-xs text-purple-200/90 arabic-text line-clamp-1 mt-0.5">
+                      {priorityAlertToast.title}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {(priorityAlertToast.activeGid === '1436746012' || priorityAlertToast.activeGid === '1939073164') &&
+                  activeGid !== priorityAlertToast.activeGid && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetGid = priorityAlertToast.activeGid!;
+                        setActiveGid(targetGid);
+                        setActiveLabel(targetGid === '1436746012' ? 'Shooting' : 'Ve');
+                        setPriorityAlertToast(null);
+                      }}
+                      className="bg-gradient-to-r from-purple-500 to-fuchsia-600 hover:from-purple-400 hover:to-fuchsia-500 text-white font-black text-xs px-4 py-2 rounded-xl shadow-lg shadow-purple-600/40 transition-all hover:scale-105 active:scale-95 whitespace-nowrap cursor-pointer arabic-text border border-white/20"
+                    >
+                      فتح الشيت ↗
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  onClick={() => setPriorityAlertToast(null)}
+                  className="text-purple-200/75 hover:text-white p-1.5 transition-colors cursor-pointer"
+                  title="إغلاق"
+                >
+                  <XCircle size={18} />
                 </button>
               </div>
             </motion.div>

@@ -678,7 +678,7 @@ export const CutsRow = React.memo(({
         <InlineCombobox options={optionsLists?.formats} value={editForm.format} onChange={(val: string) => handleFieldChange('format', val)} />
       </AutofillCell>
 
-      <AutofillCell colKey="creatorNotes" rowIndex={index} value={editForm.creatorNotes} autofillDrag={autofillDrag} setAutofillDrag={setAutofillDrag} onApply={onApplyAutofill} activeCell={activeCell} setActiveCell={setActiveCell} liveDataLength={liveData?.length} className="px-5 py-5 text-center text-xs font-bold text-white/90 arabic-text">
+      <td className="px-5 py-5 text-center text-xs font-bold text-white/90 arabic-text">
         <HistoryInput
           itemKey={item.id}
           fieldKey="cuts_creator_notes"
@@ -690,9 +690,9 @@ export const CutsRow = React.memo(({
           placeholder="ملاحظات المبتكر..."
           disabled={isVideoTeam && !isPrivileged}
         />
-      </AutofillCell>
+      </td>
 
-      <AutofillCell colKey="editorNotes" rowIndex={index} value={editForm.editorNotes} autofillDrag={autofillDrag} setAutofillDrag={setAutofillDrag} onApply={onApplyAutofill} activeCell={activeCell} setActiveCell={setActiveCell} liveDataLength={liveData?.length} className="px-5 py-5 text-center text-xs font-bold text-white/90 arabic-text">
+      <td className="px-5 py-5 text-center text-xs font-bold text-white/90 arabic-text">
         <HistoryInput
           itemKey={item.id}
           fieldKey="cuts_editor_notes"
@@ -704,7 +704,7 @@ export const CutsRow = React.memo(({
           placeholder="ملاحظات المحرر..."
           disabled={!isVideoTeam && !isPrivileged}
         />
-      </AutofillCell>
+      </td>
 
       {/* Missing Details Checkmark (تفاصيل ناقصة) - amber-500 (yellow) */}
       <td className="px-3 py-5 text-center">

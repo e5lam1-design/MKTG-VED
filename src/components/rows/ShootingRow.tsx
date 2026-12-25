@@ -18,6 +18,7 @@ import {
   getUserTelegramChatId
 } from '../../lib/telegram';
 import { parseDriveLink, parseScriptValue, generateKey, getDefaultPhotographerByBranch } from '../../lib/dashboardUtils';
+import { unlockAudioContext, playDoneAlertSound, shouldPlayAlertOnce } from '../../lib/soundAlert';
 import {
   AutofillCell,
   InlineCombobox,
@@ -444,6 +445,7 @@ export const ShootingRow = React.memo(({ item, index, activeGid, onToggleFilmed,
           <button
             type="button"
             onClick={async () => {
+              unlockAudioContext();
               const rowCode = item.code || item.id;
               if (!rowCode) { alert("لا يمكن تعديل هذا الصف لعدم وجود كود (Code)"); return; }
               if (!onUpdateShootingRow) return;
@@ -735,7 +737,7 @@ export const ShootingRow = React.memo(({ item, index, activeGid, onToggleFilmed,
           </AutofillCell>
         </>
       )}
-      <AutofillCell colKey="notes" rowIndex={index} value={editForm.notes} autofillDrag={autofillDrag} setAutofillDrag={setAutofillDrag} onApply={onApplyAutofill} activeCell={activeCell} setActiveCell={setActiveCell} liveDataLength={liveData?.length} className="px-5 py-5 text-center text-xs font-bold text-white/90 arabic-text">
+      <td className="px-5 py-5 text-center text-xs font-bold text-white/90 arabic-text">
         <HistoryInput
           itemKey={item.code || item.id}
           fieldKey="shooting_notes"
@@ -747,9 +749,9 @@ export const ShootingRow = React.memo(({ item, index, activeGid, onToggleFilmed,
           placeholder="اكتب ملاحظة..."
           disabled={isCanceled || (activeGid === '1939073164' && isVideoTeam && !isPrivilegedUser)}
         />
-      </AutofillCell>
+      </td>
       {activeGid === '1939073164' && (
-        <AutofillCell colKey="editorNotes" rowIndex={index} value={editForm.editorNotes} autofillDrag={autofillDrag} setAutofillDrag={setAutofillDrag} onApply={onApplyAutofill} activeCell={activeCell} setActiveCell={setActiveCell} liveDataLength={liveData?.length} className="px-5 py-5 text-center text-xs font-bold text-white/90 arabic-text">
+        <td className="px-5 py-5 text-center text-xs font-bold text-white/90 arabic-text">
           <HistoryInput
             itemKey={item.code || item.id}
             fieldKey="ve_editor_notes"
@@ -761,7 +763,7 @@ export const ShootingRow = React.memo(({ item, index, activeGid, onToggleFilmed,
             placeholder="ملاحظات المونتير..."
             disabled={isCanceled || (!isVideoTeam && !isPrivilegedUser)}
           />
-        </AutofillCell>
+        </td>
       )}
       <td className="px-4 py-5 text-center">
         <div className="flex flex-col gap-2 items-center justify-center">
@@ -915,6 +917,7 @@ export const ShootingRow = React.memo(({ item, index, activeGid, onToggleFilmed,
               disabled={isCanceled}
               onClick={async () => {
                 if (isCanceled) return;
+                unlockAudioContext();
                 const rowCode = item.code || item.id;
                 if (!rowCode) { alert("لا يمكن تعديل هذا الصف لعدم وجود كود (Code)"); return; }
                 if (!canModifyDone && activeGid === '1939073164') {
@@ -1250,6 +1253,9 @@ export const ShootingRow = React.memo(({ item, index, activeGid, onToggleFilmed,
                                 setOptimisticHardDriveStatus('approved');
                                 try {
                                   await supabase.from(tbl).update({ hard_drive_status: 'approved', done: true, updated_at: new Date().toISOString() }).eq('code', rowCode);
+                                  if (!item.done && shouldPlayAlertOnce(`done_${rowCode}`, 1500)) {
+                                    playDoneAlertSound();
+                                  }
                                   // Notify editor
                                   const editorName = item.editorCol || item.editor || '';
                                   if (editorName) {
